@@ -3,7 +3,7 @@
 // Each Quest connects to the host; the host passes strokes on to everyone.
 import { Peer } from 'peerjs';
 
-export const PREFIX = 'vrdraw-';
+export const PREFIX = 'doodledim-';
 const qs = new URLSearchParams(location.search);
 
 // STUN finds a direct route; TURN relays when there isn't one (ExpressTURN free tier, shared with TV Heads).

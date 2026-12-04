@@ -1,4 +1,4 @@
-# 🎨 VR Draw
+# 🎨 Doodle Dimension
 
 Paint in the air on a Meta Quest and everyone watches it appear live on the TV, spinning in 3D. The first step towards a VR round for the family Drawful game.
 
