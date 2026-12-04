@@ -1,0 +1,9 @@
+{
+  "name": "vr-draw",
+  "version": "0.2.0",
+  "private": true,
+  "description": "VR Draw - paint in the air on a Quest, watch live on the TV. Join with a room code.",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": { "esbuild": "^0.28.2", "peerjs": "^1.5.5", "three": "0.170.0" },
+  "devDependencies": { "peer": "^1.0.2", "playwright": "*" }
+}
