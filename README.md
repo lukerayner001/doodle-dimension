@@ -13,10 +13,11 @@ Two Quests can join the same room and paint together. Works on the original Ques
 |---|---|
 | Trigger (either hand) | Hold to paint |
 | Left thumbstick | Walk around (the way you're looking) |
-| Right thumbstick left / right | Change colour (the ball on the brush tip shows it) |
+| Right thumbstick left / right | Turn (30° steps) |
 | Right thumbstick up / down | Brush size |
+| Tap B / Y | Next / previous colour (the ball on the brush tip shows it) |
 | Grip (squeeze) or A / X | Undo your last stroke |
-| Hold B / Y for 1 s | Clear everything |
+| Hold B / Y for 1½ s | Clear everything |
 
 A help card on your left controller shows the controls and your current colour and size. A green ring on the floor means you're connected to the TV, red means the link dropped (it reconnects by itself).
 

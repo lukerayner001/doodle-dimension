@@ -129,14 +129,15 @@ function drawHelp() {
   const rows = [
     ['Trigger', 'paint'],
     ['Left stick', 'walk'],
-    ['Right stick ◀▶', 'colour'],
+    ['Right stick ◀▶', 'turn'],
     ['Right stick ▲▼', 'size'],
-    ['Grip', 'undo'],
+    ['Tap B / Y', 'colour'],
+    ['Grip or A / X', 'undo'],
     ['Hold B / Y', 'clear all'],
   ];
-  g.font = 'bold 30px sans-serif';
+  g.font = 'bold 28px sans-serif';
   rows.forEach(([k, v], i) => {
-    const y = 150 + i * 40;
+    const y = 138 + i * 36;
     g.fillStyle = '#ffb703';
     g.fillText(k, 40, y);
     g.fillStyle = '#ddd';
@@ -218,19 +219,35 @@ function move(ax, ay, dt) {
   clampToRoom(rig.position);
 }
 
+const SNAP_TURN = Math.PI / 6; // 30 degrees per flick
+const _head = new THREE.Vector3();
+
+// turn on the spot: rotate the rig around where your head is
+function snapTurn(dir) {
+  camera.getWorldPosition(_head);
+  const angle = -dir * SNAP_TURN;
+  rig.position.sub(_head).applyAxisAngle(_up, angle).add(_head);
+  rig.rotation.y += angle;
+}
+
+function nextColour(step) {
+  colorIdx = (colorIdx + step + COLORS.length) % COLORS.length;
+  updateTips();
+}
+
 function readButtons(c, now, dt) {
   const gp = c.userData.src?.gamepad;
   if (!gp) return;
   const ud = c.userData;
+  const isLeft = ud.src.handedness === 'left';
   const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0] || 0;
   const ay = gp.axes.length >= 4 ? gp.axes[3] : gp.axes[1] || 0;
-  if (c.userData.src.handedness === 'left') {
+  if (isLeft) {
     move(ax, ay, dt);
   } else if (ud.stickReady) {
     if (Math.abs(ax) > 0.7) {
-      colorIdx = (colorIdx + (ax > 0 ? 1 : COLORS.length - 1)) % COLORS.length;
+      snapTurn(Math.sign(ax));
       ud.stickReady = false;
-      updateTips();
     } else if (Math.abs(ay) > 0.7) {
       sizeIdx = THREE.MathUtils.clamp(sizeIdx + (ay < 0 ? 1 : -1), 0, SIZES.length - 1);
       ud.stickReady = false;
@@ -245,17 +262,24 @@ function readButtons(c, now, dt) {
   if (a && !ud.aWas) undo();
   ud.aWas = a;
 
-  const b = !!gp.buttons[std ? 5 : 4]?.pressed; // B or Y
+  // B / Y: quick tap = colour (B next, Y previous), hold 1.5 s = clear everything
+  const b = !!gp.buttons[std ? 5 : 4]?.pressed;
   if (b) {
     if (!ud.bHeldSince) ud.bHeldSince = now;
-    if (!ud.cleared && now - ud.bHeldSince > 1000) {
+    const held = now - ud.bHeldSince;
+    if (!ud.cleared && held > 1500) {
       net.send({ t: 'clear' });
       flash('Cleared!');
       ud.cleared = true;
+    } else if (!ud.cleared && held > 500 && !ud.warned) {
+      flash('Hold to clear…');
+      ud.warned = true;
     }
   } else {
+    if (ud.bHeldSince && !ud.cleared && now - ud.bHeldSince < 500) nextColour(isLeft ? -1 : 1);
     ud.bHeldSince = 0;
     ud.cleared = false;
+    ud.warned = false;
   }
 }
 
