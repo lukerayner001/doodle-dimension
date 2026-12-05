@@ -3,9 +3,13 @@ import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { StrokeSet } from './ribbon.js';
 import { buildChristmasRoom, clampToRoom } from './room.js';
 import { addControllerHints } from './hints.js';
-import { ArtistLink } from './net.js';
+import { ArtistLink, LocalLink } from './net.js';
 
-export function startArtist(code) {
+// opts.code  -> live drawing in a TV room
+// opts.turn  -> { prompt, onExitVR } : offline "take your turn" drawing, kept on this headset
+// opts.onMessage -> extra handler for room messages
+export function startArtist(opts) {
+const turn = opts.turn || null;
 const COLORS = [0xff3b30, 0xff9500, 0xffcc00, 0x34c759, 0x00c7be, 0x007aff, 0xaf52de, 0xff2d92, 0xffffff, 0x333333];
 const SIZES = [0.004, 0.008, 0.016, 0.03];
 const MIN_STEP = 0.004; // metres between points
@@ -47,15 +51,21 @@ const strokes = new StrokeSet(scene);
 
 // ---- network ----
 const statusEl = document.getElementById('artistStatus');
-const net = new ArtistLink(
-  code,
-  (m) => strokes.handle(m),
-  (text, ok) => {
-    statusEl.textContent = text;
-    statusEl.className = ok ? 'ok' : 'bad';
-    floorRing.material.color.set(ok ? 0x55ff55 : 0xff4444);
-  }
-);
+const onRoomMsg = (m) => {
+  strokes.handle(m);
+  opts.onMessage?.(m, net);
+};
+const net = turn
+  ? new LocalLink(onRoomMsg)
+  : new ArtistLink(opts.code, onRoomMsg, (text, ok) => {
+      if (statusEl) {
+        statusEl.textContent = text;
+        statusEl.className = ok ? 'ok' : 'bad';
+      }
+      floorRing.material.color.set(ok ? 0x55ff55 : 0xff4444);
+    });
+if (turn) floorRing.visible = false;
+renderer.xr.addEventListener('sessionend', () => turn?.onExitVR?.());
 
 window.__artist = net; // handy for testing
 
@@ -207,7 +217,17 @@ function drawHelp() {
   g.textAlign = 'left';
   g.fillStyle = flashing ? '#5f5' : '#fff';
   g.font = 'bold 44px sans-serif';
-  g.fillText(flashing ? flashText : `${COLOR_NAMES[colorIdx]} · ${SIZE_NAMES[sizeIdx]}`, 125, 78);
+  let title = `${COLOR_NAMES[colorIdx]} · ${SIZE_NAMES[sizeIdx]}`;
+  if (turn) {
+    title = `Draw: ${turn.prompt}`;
+    if (!flashing) g.fillStyle = '#ffb703';
+  }
+  if (flashing) title = flashText;
+  let size = 44;
+  do {
+    g.font = `bold ${size}px sans-serif`;
+  } while (g.measureText(title).width > 870 && --size > 22);
+  g.fillText(title, 125, 78);
 
   // divider
   g.strokeStyle = 'rgba(255,255,255,0.15)';
@@ -227,7 +247,13 @@ function drawHelp() {
   g.fillText('Trigger (index finger): paint    ·    Grip (middle finger): undo', W / 2, 560);
   g.fillStyle = '#999';
   g.font = '24px sans-serif';
-  g.fillText('Press the left stick in to hide / show this board', W / 2, 605);
+  if (turn) {
+    g.fillStyle = '#5f5';
+    g.font = 'bold 26px sans-serif';
+    g.fillText('Finished? Hold A + X together for 2 seconds', W / 2, 605);
+  } else {
+    g.fillText('Press the left stick in to hide / show this board', W / 2, 605);
+  }
   g.textAlign = 'left';
   helpTex.needsUpdate = true;
 }
@@ -403,8 +429,9 @@ function readButtons(c, now, dt) {
     }
     ud.clickWas = click;
   }
-  const a = !!gp.buttons[std ? 4 : 3]?.pressed; // A or X
-  if (a && !ud.aWas) undo();
+  const a = !!gp.buttons[std ? 4 : 3]?.pressed; // A or X: quick tap = undo
+  if (a && !ud.aWas) ud.aSince = now;
+  if (!a && ud.aWas && now - ud.aSince < 400 && !finishing) undo();
   ud.aWas = a;
 
   // B / Y: quick tap = colour (B next, Y previous), hold 1.5 s = clear everything
@@ -448,6 +475,32 @@ function paint(c) {
   );
 }
 
+// turn mode: hold A and X together to finish
+let finishing = false;
+let bothSince = 0;
+let warnedFinish = false;
+function checkFinish(now) {
+  if (!turn) return;
+  const both = controllers.length === 2 && controllers.every((c) => c.userData.aWas);
+  if (!both) {
+    bothSince = 0;
+    warnedFinish = false;
+    if (!controllers.some((c) => c.userData.aWas)) finishing = false;
+    return;
+  }
+  finishing = true;
+  if (!bothSince) bothSince = now;
+  if (!warnedFinish && now - bothSince > 300) {
+    flash('Keep holding to finish…');
+    warnedFinish = true;
+  }
+  if (now - bothSince > 1500) {
+    bothSince = 0;
+    flash('Finished!');
+    renderer.xr.getSession()?.end();
+  }
+}
+
 let lastFrame = performance.now();
 renderer.setAnimationLoop(() => {
   const now = performance.now();
@@ -461,6 +514,7 @@ renderer.setAnimationLoop(() => {
     paint(c);
     flush(c);
   }
+  checkFinish(now);
   if (renderer.xr.isPresenting && now - lastHeadSend > 100) {
     lastHeadSend = now;
     camera.getWorldPosition(_p);
@@ -480,4 +534,5 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+return { net, refresh: drawHelp };
 }

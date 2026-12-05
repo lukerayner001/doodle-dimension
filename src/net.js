@@ -48,8 +48,9 @@ const send = (c, m) => {
 // ---------------- host (TV) ----------------
 export class HostRoom {
   // onLocal(msg): apply to the TV's own scene. onStatus(text, ok). onPlayers(count)
-  constructor({ onLocal, onStatus, onPlayers, onCode }) {
-    Object.assign(this, { onLocal, onStatus, onPlayers, onCode });
+  constructor({ onLocal, onStatus, onPlayers, onCode, onGame, onLeave }) {
+    Object.assign(this, { onLocal, onStatus, onPlayers, onCode, onGame, onLeave });
+    this.locked = false; // true during the game: no live drawing
     this.conns = new Set();
     this.strokes = new Map(); // id -> {id, owner, color, width, d}
     this.heads = new Map(); // cid -> {p, q}
@@ -106,6 +107,7 @@ export class HostRoom {
 
   drop(conn) {
     if (!this.conns.delete(conn)) return;
+    this.onLeave?.(conn);
     if (this.heads.delete(conn.cid)) this.emit({ t: 'bye', cid: conn.cid });
     this.onPlayers(this.conns.size);
   }
@@ -122,6 +124,7 @@ export class HostRoom {
     const cid = conn ? conn.cid : 0;
     switch (m.t) {
       case 'start':
+        if (this.locked) return;
         if (!conn || typeof m.id !== 'string' || !m.id.startsWith(cid + '-')) return;
         if (!isNum(m.color) || !isNum(m.width)) return;
         this.strokes.set(m.id, { id: m.id, owner: cid, color: m.color, width: m.width, d: [] });
@@ -136,6 +139,7 @@ export class HostRoom {
         break;
       }
       case 'undo': {
+        if (this.locked) return;
         let last = null;
         for (const s of this.strokes.values()) if (s.owner === cid) last = s;
         if (!last) return;
@@ -144,6 +148,7 @@ export class HostRoom {
         break;
       }
       case 'clear':
+        if (this.locked && conn) return;
         this.strokes.clear();
         this.emit({ t: 'clear' });
         break;
@@ -153,7 +158,13 @@ export class HostRoom {
         this.heads.set(cid, { p: m.p, q: m.q });
         this.emit({ t: 'head', cid, p: m.p, q: m.q }, conn);
         break;
+      default:
+        if (conn) this.onGame?.(conn, m);
     }
+  }
+
+  sendTo(conn, m) {
+    send(conn, m);
   }
 
   // actions from the TV's own buttons
@@ -219,5 +230,43 @@ export class ArtistLink {
 
   send(m) {
     send(this.conn, m);
+  }
+}
+
+// ---------------- offline (turn mode on the headset) ----------------
+// Behaves like a room with just you in it, and remembers the strokes so they can be saved.
+export class LocalLink {
+  constructor(onMsg) {
+    this.onMsg = onMsg;
+    this.cid = 1;
+    this.strokes = new Map();
+  }
+  send(m) {
+    switch (m.t) {
+      case 'start':
+        this.strokes.set(m.id, { color: m.color, width: m.width, d: [] });
+        break;
+      case 'pts': {
+        const s = this.strokes.get(m.id);
+        if (s) for (const v of m.d) s.d.push(v);
+        break;
+      }
+      case 'undo': {
+        const last = [...this.strokes.keys()].pop();
+        if (last) {
+          this.strokes.delete(last);
+          this.onMsg({ t: 'remove', id: last });
+        }
+        break;
+      }
+      case 'clear':
+        this.strokes.clear();
+        this.onMsg({ t: 'clear' });
+        break;
+    }
+  }
+  // strokes worth keeping (at least two points)
+  drawing() {
+    return [...this.strokes.values()].filter((s) => s.d.length >= 12);
   }
 }

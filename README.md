@@ -2,11 +2,24 @@
 
 Paint in the air on a Meta Quest and everyone watches it appear live on the TV, spinning in 3D. The first step towards a VR round for the family Drawful game.
 
-**Play:** open the GitHub Pages link for this repo.
-- **On the TV / PC:** tap **Host a room** to get a 4-letter join code.
-- **On the Quest:** open the same link in the Quest Browser, type the code, tap **Join as artist**, then **Enter VR**.
+**Play:** open **is.gd/doodledim** (or this repo's GitHub Pages link).
 
-Two Quests can join the same room and paint together. Works on the original Quest 1.
+## The Christmas game
+**During the day – take turns on the Quest**
+1. On the Quest tap **Take your turn to draw** (first time only: say whether it's Headset 1 or 2, so the two headsets never give out the same prompt).
+2. Type your name – use the same name you'll use on your phone later – and get a secret prompt (one skip allowed).
+3. Press **Enter VR** and draw it in the Christmas room. **Hold A + X together** for 2 seconds when you've finished, then **Save**.
+4. Pass the headset on. Drawings are kept on the headset itself, so no TV, PC or internet is needed during the day.
+
+**In the evening – the guessing game on the TV**
+1. On the TV/PC tap **Host a room** to get a 4-letter code.
+2. On each Quest, type the code under *join the TV room* – its saved drawings are sent to the TV.
+3. Everyone opens the link on their phone, taps **Play on your phone** and enters their name and the code.
+4. Press **Start the game**. For each drawing: everyone except the artist writes a **fake title**, then everyone picks which title is real.
+   - Picking the real title: **+1000** · each person your fake fools: **+500** · the artist gets **+500** for everyone who guesses theirs.
+5. Highest score wins. Saved drawings stay on the headsets until you delete them (bottom of the *Take your turn* screen).
+
+**Free draw:** join the TV room on a Quest any time before the game starts and draw live on the TV.
 
 ## Controls (in VR)
 | | |

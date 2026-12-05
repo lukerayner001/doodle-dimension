@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { StrokeSet } from './ribbon.js';
 import { buildChristmasRoom } from './room.js';
 import { HostRoom } from './net.js';
+import { Game } from './game.js';
 
 export function startTV() {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -65,7 +66,10 @@ export function startTV() {
 
   // ---- room ----
   const $ = (id) => document.getElementById(id);
+  let game = null;
   const room = new HostRoom({
+    onGame: (conn, m) => game?.onMessage(conn, m),
+    onLeave: (conn) => game?.onLeave(conn),
     onLocal: (m) => {
       if (strokes.handle(m)) return;
       if (m.t === 'head') setHead(m.cid, m.p, m.q);
@@ -76,7 +80,7 @@ export function startTV() {
       $('tvStatus').className = ok ? 'ok' : 'bad';
     },
     onPlayers: (n) => {
-      $('players').textContent = n === 0 ? 'No artists yet' : n === 1 ? '1 artist joined' : `${n} artists joined`;
+      $('players').textContent = n === 0 ? 'Nobody connected yet' : n === 1 ? '1 connected' : `${n} connected`;
     },
     onCode: (code) => {
       $('roomCode').textContent = code;
@@ -109,15 +113,73 @@ export function startTV() {
   document.addEventListener('fullscreenchange', () => document.body.classList.toggle('tv', !!document.fullscreenElement));
 
   const goal = { target: null, pos: null };
-  $('frameBtn').onclick = () => {
+  function frameDrawing(fromFront) {
     const box = strokes.box();
     if (box.isEmpty()) return;
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3()).length();
-    const dir = camera.position.clone().sub(controls.target).normalize();
+    const dir = fromFront
+      ? new THREE.Vector3(0.35, 0.2, 1).normalize()
+      : camera.position.clone().sub(controls.target).normalize();
     goal.target = center;
-    goal.pos = center.clone().add(dir.multiplyScalar(Math.max(size * 1.3, 0.8)));
-  };
+    goal.pos = center.clone().add(dir.multiplyScalar(Math.max(size * 1.4, 0.9)));
+  }
+  $('frameBtn').onclick = () => frameDrawing(false);
+
+  // dark backdrop behind the drawing during the game, so it stands out from the room
+  const backdrop = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 48),
+    new THREE.MeshBasicMaterial({ color: 0x07080b, transparent: true, opacity: 0.72, depthWrite: false })
+  );
+  backdrop.visible = false;
+  scene.add(backdrop);
+  const backdropInfo = { center: new THREE.Vector3(), size: 1 };
+  const _toCam = new THREE.Vector3();
+  function updateBackdrop() {
+    if (!backdrop.visible) return;
+    _toCam.copy(camera.position).sub(backdropInfo.center).normalize();
+    backdrop.position.copy(backdropInfo.center).addScaledVector(_toCam, -(backdropInfo.size * 0.6 + 0.05));
+    backdrop.lookAt(camera.position);
+    backdrop.scale.setScalar(backdropInfo.size * 0.85 + 0.15);
+  }
+
+  // ---- the guessing game ----
+  // during rounds the game panel sits on the right, so shift the 3D view left
+  let sidebar = false;
+  function applyViewOffset() {
+    const w = window.innerWidth, h = window.innerHeight;
+    if (sidebar) camera.setViewOffset(w, h, w * 0.21, 0, w, h);
+    else camera.clearViewOffset();
+  }
+  game = new Game({
+    panel: $('gamePanel'),
+    send: (conn, m) => room.sendTo(conn, m),
+    lockDrawing: (on) => {
+      room.locked = on;
+      if (on) room.clear();
+    },
+    showDrawing: (d) => {
+      strokes.clear();
+      for (const h of heads.values()) h.visible = !d;
+      backdrop.visible = false;
+      if (!d) return;
+      d.strokes.forEach((s, i) => strokes.start(`game-${d.id}-${i}`, s.color, s.width).addMany(s.d));
+      const box = strokes.box();
+      backdrop.visible = !box.isEmpty();
+      if (!box.isEmpty()) {
+        box.getCenter(backdropInfo.center);
+        backdropInfo.size = box.getSize(new THREE.Vector3()).length();
+      }
+      frameDrawing(true);
+      controls.autoRotate = true;
+    },
+    onPhase: (phase) => {
+      sidebar = ['write', 'vote', 'reveal', 'scores'].includes(phase);
+      document.body.classList.toggle('in-game', phase !== 'lobby');
+      applyViewOffset();
+    },
+  });
+  window.__game = game; // handy for testing
 
   let lastFrame = performance.now();
   renderer.setAnimationLoop(() => {
@@ -135,11 +197,13 @@ export function startTV() {
       if (controls.target.distanceTo(goal.target) < 0.005) goal.target = null;
     }
     controls.update();
+    updateBackdrop();
     renderer.render(scene, camera);
   });
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
+    applyViewOffset();
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
