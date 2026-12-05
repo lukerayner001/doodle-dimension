@@ -69,7 +69,11 @@ for (let i = 0; i < 2; i++) {
   c.add(tip);
   c.add(new THREE.Mesh(stickGeo, new THREE.MeshLambertMaterial({ color: 0x888888 })));
   c.userData = { tip, src: null, stroke: null, stickReady: true, aWas: false, bHeldSince: 0, cleared: false };
-  c.addEventListener('connected', (e) => (c.userData.src = e.data));
+  c.addEventListener('connected', (e) => {
+    c.userData.src = e.data;
+    placeHelp();
+  });
+  c.addEventListener('squeezestart', () => undo());
   c.addEventListener('disconnected', () => {
     endStroke(c);
     c.userData.src = null;
@@ -78,6 +82,87 @@ for (let i = 0; i < 2; i++) {
   c.addEventListener('selectend', () => endStroke(c));
   scene.add(c);
   controllers.push(c);
+}
+
+// ---- in-VR help card (on the left controller) ----
+const COLOR_NAMES = ['Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Blue', 'Purple', 'Pink', 'White', 'Black'];
+const SIZE_NAMES = ['Fine', 'Medium', 'Thick', 'Chunky'];
+const helpCanvas = document.createElement('canvas');
+helpCanvas.width = 512;
+helpCanvas.height = 384;
+window.__helpCanvas = helpCanvas; // for testing
+const helpTex = new THREE.CanvasTexture(helpCanvas);
+const help = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.15, 0.1125),
+  new THREE.MeshBasicMaterial({ map: helpTex, transparent: true, side: THREE.DoubleSide })
+);
+// sits just above the controller, tilted towards your face
+help.position.set(0, 0.07, 0.03);
+help.rotation.x = -0.9;
+let flashText = '';
+let flashUntil = 0;
+
+function drawHelp() {
+  const g = helpCanvas.getContext('2d');
+  const W = helpCanvas.width, H = helpCanvas.height;
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = 'rgba(15,17,22,0.88)';
+  g.beginPath();
+  g.roundRect ? g.roundRect(0, 0, W, H, 36) : g.rect(0, 0, W, H);
+  g.fill();
+  // current brush
+  const col = '#' + COLORS[colorIdx].toString(16).padStart(6, '0');
+  g.fillStyle = col;
+  g.beginPath();
+  g.arc(70, 70, 16 + sizeIdx * 10, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = '#fff';
+  g.lineWidth = 3;
+  g.stroke();
+  g.fillStyle = '#fff';
+  g.font = 'bold 40px sans-serif';
+  g.fillText(`${COLOR_NAMES[colorIdx]} · ${SIZE_NAMES[sizeIdx]}`, 135, 84);
+  // controls
+  const rows = [
+    ['Trigger', 'paint'],
+    ['Grip', 'undo'],
+    ['Stick ◀ ▶', 'colour'],
+    ['Stick ▲ ▼', 'size'],
+    ['Hold B / Y', 'clear all'],
+  ];
+  g.font = 'bold 32px sans-serif';
+  rows.forEach(([k, v], i) => {
+    const y = 160 + i * 44;
+    g.fillStyle = '#ffb703';
+    g.fillText(k, 40, y);
+    g.fillStyle = '#ddd';
+    g.fillText(v, 270, y);
+  });
+  if (flashText && performance.now() < flashUntil) {
+    g.fillStyle = '#5f5';
+    g.font = 'bold 44px sans-serif';
+    g.textAlign = 'center';
+    g.fillText(flashText, W / 2, H - 10 > 370 ? 370 : H - 10);
+    g.textAlign = 'left';
+  }
+  helpTex.needsUpdate = true;
+}
+
+function flash(text) {
+  flashText = text;
+  flashUntil = performance.now() + 1200;
+  drawHelp();
+  setTimeout(drawHelp, 1250);
+}
+
+function placeHelp() {
+  const left = controllers.find((c) => c.userData.src?.handedness === 'left') || controllers[0];
+  if (left && help.parent !== left) left.add(help);
+}
+
+function undo() {
+  net.send({ t: 'undo' });
+  flash('↶ Undone');
 }
 
 function startStroke(c) {
@@ -108,6 +193,7 @@ function updateTips() {
     c.userData.tip.material.color.set(COLORS[colorIdx]);
     c.userData.tip.scale.setScalar(Math.max(SIZES[sizeIdx] / 2, 0.004));
   }
+  drawHelp();
 }
 updateTips();
 
@@ -137,15 +223,17 @@ function readButtons(c, now) {
     ud.stickReady = true;
   }
 
-  const a = !!gp.buttons[4]?.pressed; // A or X
-  if (a && !ud.aWas) net.send({ t: 'undo' });
+  const std = gp.mapping === 'xr-standard';
+  const a = !!gp.buttons[std ? 4 : 3]?.pressed; // A or X
+  if (a && !ud.aWas) undo();
   ud.aWas = a;
 
-  const b = !!gp.buttons[5]?.pressed; // B or Y
+  const b = !!gp.buttons[std ? 5 : 4]?.pressed; // B or Y
   if (b) {
     if (!ud.bHeldSince) ud.bHeldSince = now;
     if (!ud.cleared && now - ud.bHeldSince > 1000) {
       net.send({ t: 'clear' });
+      flash('Cleared!');
       ud.cleared = true;
     }
   } else {
