@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { StrokeSet } from './ribbon.js';
+import { buildChristmasRoom } from './room.js';
 import { HostRoom } from './net.js';
 
 export function startTV() {
@@ -10,21 +11,18 @@ export function startTV() {
   renderer.setSize(window.innerWidth, window.innerHeight);
   document.body.appendChild(renderer.domElement);
 
+  window.__tvRenderer = renderer; // for testing
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x1a1d24);
-  scene.fog = new THREE.Fog(0x1a1d24, 6, 14);
   const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.01, 100);
   camera.position.set(0.6, 1.8, 1.8);
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x445066, 2.2));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-  sun.position.set(1, 3, 2);
-  scene.add(sun);
-  scene.add(new THREE.GridHelper(10, 20, 0x556070, 0x2c323d));
+  const christmas = buildChristmasRoom(scene);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(0, 1.3, -0.5);
   controls.enableDamping = true;
+  controls.maxDistance = 7;
+  controls.maxPolarAngle = Math.PI * 0.55;
   controls.autoRotate = true;
   controls.autoRotateSpeed = 1.2;
   controls.update();
@@ -121,7 +119,11 @@ export function startTV() {
     goal.pos = center.clone().add(dir.multiplyScalar(Math.max(size * 1.3, 0.8)));
   };
 
+  let lastFrame = performance.now();
   renderer.setAnimationLoop(() => {
+    const now = performance.now();
+    christmas.update(now, Math.min((now - lastFrame) / 1000, 0.1));
+    lastFrame = now;
     for (const h of heads.values()) {
       if (!h.userData.p) continue;
       h.position.lerp(h.userData.p, 0.25);

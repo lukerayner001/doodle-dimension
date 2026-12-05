@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { StrokeSet } from './ribbon.js';
+import { buildChristmasRoom, clampToRoom } from './room.js';
 import { ArtistLink } from './net.js';
 
 export function startArtist(code) {
@@ -23,7 +24,6 @@ document.body.appendChild(renderer.domElement);
 document.getElementById('vrSlot').appendChild(VRButton.createButton(renderer));
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a1d24);
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.01, 50);
 camera.position.set(0, 1.6, 0.5);
 // "rig" carries you around: the headset and controllers sit inside it,
@@ -31,18 +31,13 @@ camera.position.set(0, 1.6, 0.5);
 const rig = new THREE.Group();
 rig.add(camera);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x445066, 2.2));
-const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-sun.position.set(1, 3, 2);
-scene.add(sun);
+const christmas = buildChristmasRoom(scene);
 
-const grid = new THREE.GridHelper(10, 20, 0x556070, 0x2c323d);
-scene.add(grid);
 const floorRing = new THREE.Mesh(
   new THREE.RingGeometry(0.45, 0.5, 48).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: 0x5f5 })
 );
-floorRing.position.y = 0.002;
+floorRing.position.y = 0.01; // just above the rug
 scene.add(floorRing); // green = connected, red = not connected
 
 scene.add(rig);
@@ -220,6 +215,7 @@ function move(ax, ay, dt) {
   _right.crossVectors(_fwd, _up);
   rig.position.addScaledVector(_fwd, -ay * MOVE_SPEED * dt);
   rig.position.addScaledVector(_right, ax * MOVE_SPEED * dt);
+  clampToRoom(rig.position);
 }
 
 function readButtons(c, now, dt) {
@@ -288,6 +284,7 @@ renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min((now - lastFrame) / 1000, 0.1);
   lastFrame = now;
+  christmas.update(now, dt);
   for (const c of controllers) {
     readButtons(c, now, dt);
     paint(c);
