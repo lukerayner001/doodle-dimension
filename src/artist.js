@@ -239,32 +239,57 @@ function flash(text) {
   setTimeout(drawHelp, 1250);
 }
 
-// keep the board low on your left, lazily following where you are and face
+// The board stays where it is while you look around (so you can look at it).
+// It only moves when you walk away, snap-turn, or turn your back on it for a while.
 const _hp = new THREE.Vector3();
 const _hd = new THREE.Vector3();
 const _ht = new THREE.Vector3();
+const helpAnchor = new THREE.Vector3();
+let helpYaw = 0;
+let awayTime = 0;
+const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+function headYaw() {
+  camera.getWorldDirection(_hd);
+  return Math.atan2(_hd.x, _hd.z);
+}
+
+function recentreHelp() {
+  camera.getWorldPosition(helpAnchor);
+  helpYaw = headYaw();
+}
+
 function updateHelp(dt) {
   if (!renderer.xr.isPresenting) {
     helpPlaced = false;
     return;
   }
   camera.getWorldPosition(_hp);
-  camera.getWorldDirection(_hd);
-  _hd.y = 0;
-  if (_hd.lengthSq() < 1e-6) return;
-  _hd.normalize();
-  const leftX = _hd.z, leftZ = -_hd.x; // 90 degrees left of facing
-  _ht.set(
-    _hp.x + _hd.x * 0.42 + leftX * 0.38,
-    _hp.y - 0.55,
-    _hp.z + _hd.z * 0.42 + leftZ * 0.38
-  );
+  const yaw = headYaw();
+  if (!helpPlaced) recentreHelp();
+
+  // walked more than ~60 cm away: drift the anchor after you
+  const dx = _hp.x - helpAnchor.x, dz = _hp.z - helpAnchor.z;
+  if (dx * dx + dz * dz > 0.36) helpAnchor.lerp(_hp, 1 - Math.exp(-3 * dt));
+  helpAnchor.y += (_hp.y - helpAnchor.y) * (1 - Math.exp(-1 * dt));
+
+  // turned your back on it for 2.5 s: bring it round in front again
+  if (Math.abs(wrapAngle(yaw - helpYaw)) > 1.75) awayTime += dt;
+  else awayTime = 0;
+  if (awayTime > 2.5) {
+    helpYaw = yaw;
+    awayTime = 0;
+  }
+
+  // in front, a little to the left, below eye level
+  const fx = Math.sin(helpYaw), fz = Math.cos(helpYaw);
+  const lx = fz, lz = -fx;
+  _ht.set(helpAnchor.x + fx * 0.55 + lx * 0.3, helpAnchor.y - 0.42, helpAnchor.z + fz * 0.55 + lz * 0.3);
   if (!helpPlaced) {
     help.position.copy(_ht);
     helpPlaced = true;
   } else {
-    const k = 1 - Math.exp(-2.5 * dt); // slow, so it trails behind you
-    help.position.lerp(_ht, k);
+    help.position.lerp(_ht, 1 - Math.exp(-4 * dt));
   }
   help.lookAt(_hp);
 }
@@ -339,6 +364,7 @@ function snapTurn(dir) {
   const angle = -dir * SNAP_TURN;
   rig.position.sub(_head).applyAxisAngle(_up, angle).add(_head);
   rig.rotation.y += angle;
+  helpYaw += angle;
 }
 
 function nextColour(step) {
@@ -371,7 +397,10 @@ function readButtons(c, now, dt) {
   const std = gp.mapping === 'xr-standard';
   if (std && isLeft) {
     const click = !!gp.buttons[3]?.pressed; // left stick pressed in
-    if (click && !ud.clickWas) help.visible = !help.visible;
+    if (click && !ud.clickWas) {
+      help.visible = !help.visible;
+      if (help.visible) recentreHelp();
+    }
     ud.clickWas = click;
   }
   const a = !!gp.buttons[std ? 4 : 3]?.pressed; // A or X
