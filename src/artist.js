@@ -72,10 +72,7 @@ for (let i = 0; i < 2; i++) {
   c.add(tip);
   c.add(new THREE.Mesh(stickGeo, new THREE.MeshLambertMaterial({ color: 0x888888 })));
   c.userData = { tip, src: null, stroke: null, stickReady: true, aWas: false, bHeldSince: 0, cleared: false };
-  c.addEventListener('connected', (e) => {
-    c.userData.src = e.data;
-    placeHelp();
-  });
+  c.addEventListener('connected', (e) => (c.userData.src = e.data));
   c.addEventListener('squeezestart', () => undo());
   c.addEventListener('disconnected', () => {
     endStroke(c);
@@ -87,64 +84,151 @@ for (let i = 0; i < 2; i++) {
   controllers.push(c);
 }
 
-// ---- in-VR help card (on the left controller) ----
+// ---- help board: floats low on your left and follows you ----
 const COLOR_NAMES = ['Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Blue', 'Purple', 'Pink', 'White', 'Black'];
 const SIZE_NAMES = ['Fine', 'Medium', 'Thick', 'Chunky'];
 const helpCanvas = document.createElement('canvas');
-helpCanvas.width = 512;
-helpCanvas.height = 384;
+helpCanvas.width = 1024;
+helpCanvas.height = 640;
 window.__helpCanvas = helpCanvas; // for testing
 const helpTex = new THREE.CanvasTexture(helpCanvas);
+helpTex.colorSpace = THREE.SRGBColorSpace;
 const help = new THREE.Mesh(
-  new THREE.PlaneGeometry(0.15, 0.1125),
+  new THREE.PlaneGeometry(0.44, 0.275),
   new THREE.MeshBasicMaterial({ map: helpTex, transparent: true, side: THREE.DoubleSide })
 );
-// sits just above the controller, tilted towards your face
-help.position.set(0, 0.07, 0.03);
-help.rotation.x = -0.9;
+help.renderOrder = 10;
+scene.add(help);
+let helpPlaced = false;
 let flashText = '';
 let flashUntil = 0;
+
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  if (g.roundRect) g.roundRect(x, y, w, h, r);
+  else g.rect(x, y, w, h);
+}
+
+// top-down picture of one controller with its buttons labelled
+function drawController(g, ox, hand) {
+  const right = hand === 'right';
+  const inward = right ? -1 : 1; // thumbstick sits on the inner side
+  const cx = ox + (right ? 160 : 352);
+  const cy = 290;
+  const lx = right ? ox + 285 : ox + 228; // label column
+  g.textAlign = right ? 'left' : 'right';
+
+  // body + handle
+  g.fillStyle = '#3a3f4a';
+  g.strokeStyle = '#8a93a6';
+  g.lineWidth = 4;
+  roundRect(g, cx - 38, cy + 30, 76, 120, 30);
+  g.fill();
+  g.stroke();
+  g.beginPath();
+  g.ellipse(cx, cy - 10, 92, 72, 0, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+
+  const stick = [cx + inward * 38, cy - 22];
+  const top = [cx - inward * 38, cy - 42]; // B / Y
+  const low = [cx - inward * 22, cy + 22]; // A / X
+
+  const leader = ([x, y], ty, lines, colour) => {
+    g.strokeStyle = colour;
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(lx + (right ? -12 : 12), ty - 9);
+    g.stroke();
+    lines.forEach((t, i) => {
+      g.fillStyle = i === 0 ? '#fff' : '#bbb';
+      g.font = i === 0 ? 'bold 30px sans-serif' : '24px sans-serif';
+      g.fillText(t, lx, ty + i * 30);
+    });
+  };
+  leader(stick, 180, right ? ['Stick: turn ◀▶', '▲▼: brush size'] : ['Stick: walk'], '#cfd6e4');
+  leader(top, 270, ['Tap: colour ' + (right ? '▸' : '◂'), 'Hold: clear all'], '#ffb703');
+  leader(low, 360, ['Undo'], '#8ecae6');
+
+
+  // thumbstick
+  g.fillStyle = '#20242c';
+  g.beginPath();
+  g.arc(stick[0], stick[1], 30, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#596173';
+  g.beginPath();
+  g.arc(stick[0], stick[1], 17, 0, Math.PI * 2);
+  g.fill();
+
+  const button = ([x, y], letter, colour) => {
+    g.fillStyle = colour;
+    g.beginPath();
+    g.arc(x, y, 22, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#111';
+    g.font = 'bold 26px sans-serif';
+    const a = g.textAlign;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(letter, x, y + 1);
+    g.textAlign = a;
+    g.textBaseline = 'alphabetic';
+  };
+  button(top, right ? 'B' : 'Y', '#ffb703');
+  button(low, right ? 'A' : 'X', '#8ecae6');
+
+  // under the controller
+  g.textAlign = 'center';
+  g.fillStyle = '#ddd';
+  g.font = '24px sans-serif';
+  g.fillText(right ? 'Right hand' : 'Left hand', cx, cy + 182);
+}
 
 function drawHelp() {
   const g = helpCanvas.getContext('2d');
   const W = helpCanvas.width, H = helpCanvas.height;
   g.clearRect(0, 0, W, H);
-  g.fillStyle = 'rgba(15,17,22,0.88)';
-  g.beginPath();
-  g.roundRect ? g.roundRect(0, 0, W, H, 36) : g.rect(0, 0, W, H);
+  g.fillStyle = 'rgba(15,17,22,0.9)';
+  roundRect(g, 0, 0, W, H, 40);
   g.fill();
-  // current brush
+
+  // current brush + messages
   const col = '#' + COLORS[colorIdx].toString(16).padStart(6, '0');
   g.fillStyle = col;
   g.beginPath();
-  g.arc(70, 70, 16 + sizeIdx * 10, 0, Math.PI * 2);
+  g.arc(70, 62, 14 + sizeIdx * 8, 0, Math.PI * 2);
   g.fill();
   g.strokeStyle = '#fff';
   g.lineWidth = 3;
   g.stroke();
-  g.fillStyle = '#fff';
-  g.font = 'bold 40px sans-serif';
   const flashing = flashText && performance.now() < flashUntil;
-  if (flashing) g.fillStyle = '#5f5';
-  g.fillText(flashing ? flashText : `${COLOR_NAMES[colorIdx]} · ${SIZE_NAMES[sizeIdx]}`, 135, 84);
-  // controls
-  const rows = [
-    ['Trigger', 'paint'],
-    ['Left stick', 'walk'],
-    ['Right stick ◀▶', 'turn'],
-    ['Right stick ▲▼', 'size'],
-    ['Tap B / Y', 'colour'],
-    ['Grip or A / X', 'undo'],
-    ['Hold B / Y', 'clear all'],
-  ];
-  g.font = 'bold 28px sans-serif';
-  rows.forEach(([k, v], i) => {
-    const y = 138 + i * 36;
-    g.fillStyle = '#ffb703';
-    g.fillText(k, 40, y);
-    g.fillStyle = '#ddd';
-    g.fillText(v, 330, y);
-  });
+  g.textAlign = 'left';
+  g.fillStyle = flashing ? '#5f5' : '#fff';
+  g.font = 'bold 44px sans-serif';
+  g.fillText(flashing ? flashText : `${COLOR_NAMES[colorIdx]} · ${SIZE_NAMES[sizeIdx]}`, 125, 78);
+
+  // divider
+  g.strokeStyle = 'rgba(255,255,255,0.15)';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(W / 2, 130);
+  g.lineTo(W / 2, 500);
+  g.stroke();
+
+  drawController(g, 0, 'left');
+  drawController(g, W / 2, 'right');
+
+  // both hands
+  g.textAlign = 'center';
+  g.fillStyle = '#ffb703';
+  g.font = 'bold 30px sans-serif';
+  g.fillText('Trigger (index finger): paint    ·    Grip (middle finger): undo', W / 2, 560);
+  g.fillStyle = '#999';
+  g.font = '24px sans-serif';
+  g.fillText('Press the left stick in to hide / show this board', W / 2, 605);
+  g.textAlign = 'left';
   helpTex.needsUpdate = true;
 }
 
@@ -155,9 +239,34 @@ function flash(text) {
   setTimeout(drawHelp, 1250);
 }
 
-function placeHelp() {
-  const left = controllers.find((c) => c.userData.src?.handedness === 'left') || controllers[0];
-  if (left && help.parent !== left) left.add(help);
+// keep the board low on your left, lazily following where you are and face
+const _hp = new THREE.Vector3();
+const _hd = new THREE.Vector3();
+const _ht = new THREE.Vector3();
+function updateHelp(dt) {
+  if (!renderer.xr.isPresenting) {
+    helpPlaced = false;
+    return;
+  }
+  camera.getWorldPosition(_hp);
+  camera.getWorldDirection(_hd);
+  _hd.y = 0;
+  if (_hd.lengthSq() < 1e-6) return;
+  _hd.normalize();
+  const leftX = _hd.z, leftZ = -_hd.x; // 90 degrees left of facing
+  _ht.set(
+    _hp.x + _hd.x * 0.42 + leftX * 0.38,
+    _hp.y - 0.55,
+    _hp.z + _hd.z * 0.42 + leftZ * 0.38
+  );
+  if (!helpPlaced) {
+    help.position.copy(_ht);
+    helpPlaced = true;
+  } else {
+    const k = 1 - Math.exp(-2.5 * dt); // slow, so it trails behind you
+    help.position.lerp(_ht, k);
+  }
+  help.lookAt(_hp);
 }
 
 function undo() {
@@ -260,6 +369,11 @@ function readButtons(c, now, dt) {
   }
 
   const std = gp.mapping === 'xr-standard';
+  if (std && isLeft) {
+    const click = !!gp.buttons[3]?.pressed; // left stick pressed in
+    if (click && !ud.clickWas) help.visible = !help.visible;
+    ud.clickWas = click;
+  }
   const a = !!gp.buttons[std ? 4 : 3]?.pressed; // A or X
   if (a && !ud.aWas) undo();
   ud.aWas = a;
@@ -312,6 +426,7 @@ renderer.setAnimationLoop(() => {
   lastFrame = now;
   christmas.update(now, dt);
   hints.update(now, dt);
+  updateHelp(dt);
   for (const c of controllers) {
     readButtons(c, now, dt);
     paint(c);
