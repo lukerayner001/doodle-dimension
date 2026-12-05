@@ -12,8 +12,9 @@ Two Quests can join the same room and paint together. Works on the original Ques
 | | |
 |---|---|
 | Trigger (either hand) | Hold to paint |
-| Thumbstick left / right | Change colour (the ball on the brush tip shows it) |
-| Thumbstick up / down | Brush size |
+| Left thumbstick | Walk around (the way you're looking) |
+| Right thumbstick left / right | Change colour (the ball on the brush tip shows it) |
+| Right thumbstick up / down | Brush size |
 | Grip (squeeze) or A / X | Undo your last stroke |
 | Hold B / Y for 1 s | Clear everything |
 

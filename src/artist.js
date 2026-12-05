@@ -26,6 +26,10 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x1a1d24);
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.01, 50);
 camera.position.set(0, 1.6, 0.5);
+// "rig" carries you around: the headset and controllers sit inside it,
+// so moving the rig moves you through the world
+const rig = new THREE.Group();
+rig.add(camera);
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x445066, 2.2));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4);
@@ -41,6 +45,7 @@ const floorRing = new THREE.Mesh(
 floorRing.position.y = 0.002;
 scene.add(floorRing); // green = connected, red = not connected
 
+scene.add(rig);
 const strokes = new StrokeSet(scene);
 
 // ---- network ----
@@ -61,6 +66,7 @@ window.__artist = net; // handy for testing
 const tipGeo = new THREE.SphereGeometry(1, 16, 12);
 const stickGeo = new THREE.CylinderGeometry(0.004, 0.006, TIP_OFFSET, 8).rotateX(Math.PI / 2).translate(0, 0, -TIP_OFFSET / 2);
 const controllers = [];
+const MOVE_SPEED = 1.5; // metres per second
 
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i);
@@ -80,7 +86,7 @@ for (let i = 0; i < 2; i++) {
   });
   c.addEventListener('selectstart', () => startStroke(c));
   c.addEventListener('selectend', () => endStroke(c));
-  scene.add(c);
+  rig.add(c);
   controllers.push(c);
 }
 
@@ -121,30 +127,26 @@ function drawHelp() {
   g.stroke();
   g.fillStyle = '#fff';
   g.font = 'bold 40px sans-serif';
-  g.fillText(`${COLOR_NAMES[colorIdx]} · ${SIZE_NAMES[sizeIdx]}`, 135, 84);
+  const flashing = flashText && performance.now() < flashUntil;
+  if (flashing) g.fillStyle = '#5f5';
+  g.fillText(flashing ? flashText : `${COLOR_NAMES[colorIdx]} · ${SIZE_NAMES[sizeIdx]}`, 135, 84);
   // controls
   const rows = [
     ['Trigger', 'paint'],
+    ['Left stick', 'walk'],
+    ['Right stick ◀▶', 'colour'],
+    ['Right stick ▲▼', 'size'],
     ['Grip', 'undo'],
-    ['Stick ◀ ▶', 'colour'],
-    ['Stick ▲ ▼', 'size'],
     ['Hold B / Y', 'clear all'],
   ];
-  g.font = 'bold 32px sans-serif';
+  g.font = 'bold 30px sans-serif';
   rows.forEach(([k, v], i) => {
-    const y = 160 + i * 44;
+    const y = 150 + i * 40;
     g.fillStyle = '#ffb703';
     g.fillText(k, 40, y);
     g.fillStyle = '#ddd';
-    g.fillText(v, 270, y);
+    g.fillText(v, 330, y);
   });
-  if (flashText && performance.now() < flashUntil) {
-    g.fillStyle = '#5f5';
-    g.font = 'bold 44px sans-serif';
-    g.textAlign = 'center';
-    g.fillText(flashText, W / 2, H - 10 > 370 ? 370 : H - 10);
-    g.textAlign = 'left';
-  }
   helpTex.needsUpdate = true;
 }
 
@@ -203,13 +205,32 @@ const _q = new THREE.Quaternion();
 const _u = new THREE.Vector3();
 let lastHeadSend = 0;
 
-function readButtons(c, now) {
+const _fwd = new THREE.Vector3();
+const _right = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+
+function move(ax, ay, dt) {
+  const dead = 0.15;
+  if (Math.abs(ax) < dead && Math.abs(ay) < dead) return;
+  // walk the way you're looking (flattened, so looking down doesn't sink you)
+  camera.getWorldDirection(_fwd);
+  _fwd.y = 0;
+  if (_fwd.lengthSq() < 1e-6) return;
+  _fwd.normalize();
+  _right.crossVectors(_fwd, _up);
+  rig.position.addScaledVector(_fwd, -ay * MOVE_SPEED * dt);
+  rig.position.addScaledVector(_right, ax * MOVE_SPEED * dt);
+}
+
+function readButtons(c, now, dt) {
   const gp = c.userData.src?.gamepad;
   if (!gp) return;
   const ud = c.userData;
   const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0] || 0;
   const ay = gp.axes.length >= 4 ? gp.axes[3] : gp.axes[1] || 0;
-  if (ud.stickReady) {
+  if (c.userData.src.handedness === 'left') {
+    move(ax, ay, dt);
+  } else if (ud.stickReady) {
     if (Math.abs(ax) > 0.7) {
       colorIdx = (colorIdx + (ax > 0 ? 1 : COLORS.length - 1)) % COLORS.length;
       ud.stickReady = false;
@@ -262,18 +283,20 @@ function paint(c) {
   );
 }
 
-renderer.setAnimationLoop((time) => {
+let lastFrame = performance.now();
+renderer.setAnimationLoop(() => {
   const now = performance.now();
+  const dt = Math.min((now - lastFrame) / 1000, 0.1);
+  lastFrame = now;
   for (const c of controllers) {
-    readButtons(c, now);
+    readButtons(c, now, dt);
     paint(c);
     flush(c);
   }
   if (renderer.xr.isPresenting && now - lastHeadSend > 100) {
     lastHeadSend = now;
-    const cam = renderer.xr.getCamera();
-    cam.getWorldPosition(_p);
-    cam.getWorldQuaternion(_q);
+    camera.getWorldPosition(_p);
+    camera.getWorldQuaternion(_q);
     net.send({
       t: 'head',
       p: [_p.x, _p.y, _p.z].map((v) => +v.toFixed(3)),
