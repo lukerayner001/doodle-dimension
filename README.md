@@ -19,7 +19,7 @@ Two Quests can join the same room and paint together. Works on the original Ques
 | Grip (squeeze) or A / X | Undo your last stroke |
 | Hold B / Y for 1½ s | Clear everything |
 
-A help card on your left controller shows the controls and your current colour and size. A green ring on the floor means you're connected to the TV, red means the link dropped (it reconnects by itself).
+Look at your hands and labels point at each button (they also show for your first 20 seconds). A help card on your left controller shows the controls and your current colour and size. A green ring on the floor means you're connected to the TV, red means the link dropped (it reconnects by itself).
 
 ## TV
 Spin on/off, Frame drawing (zoom to fit), Full screen, Clear. Drag to look round, scroll to zoom. The coloured box heads are the artists. Refreshing the TV page keeps the same code.

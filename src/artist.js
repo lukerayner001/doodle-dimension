@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { StrokeSet } from './ribbon.js';
 import { buildChristmasRoom, clampToRoom } from './room.js';
+import { addControllerHints } from './hints.js';
 import { ArtistLink } from './net.js';
 
 export function startArtist(code) {
@@ -41,6 +42,7 @@ floorRing.position.y = 0.01; // just above the rug
 scene.add(floorRing); // green = connected, red = not connected
 
 scene.add(rig);
+const hints = addControllerHints(renderer, rig, camera);
 const strokes = new StrokeSet(scene);
 
 // ---- network ----
@@ -309,6 +311,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min((now - lastFrame) / 1000, 0.1);
   lastFrame = now;
   christmas.update(now, dt);
+  hints.update(now, dt);
   for (const c of controllers) {
     readButtons(c, now, dt);
     paint(c);
