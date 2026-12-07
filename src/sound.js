@@ -27,7 +27,7 @@ export function unlockAudio() {
       if (!ctx) {
         ctx = new (window.AudioContext || window.webkitAudioContext)();
         master = ctx.createGain();
-        master.gain.value = 2.2;
+        master.gain.value = 1.3;
         master.connect(ctx.destination);
         noise = makeNoise(ctx);
       }
