@@ -133,6 +133,9 @@ export class Tube {
     this.firstU = new THREE.Vector3();
     this.firstR = 0;
     this.N = new THREE.Vector3(); // frame carried along the stroke
+    this.ctr = new Float32Array(MAX_POINTS * 3); // centre line, for the eraser to find
+    this.bmin = new THREE.Vector3(Infinity, Infinity, Infinity);
+    this.bmax = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
     const g = new THREE.BufferGeometry();
     this.posAttr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
     this.norAttr = new THREE.BufferAttribute(this.nor, 3).setUsage(THREE.DynamicDrawUsage);
@@ -168,6 +171,11 @@ export class Tube {
     const len = Math.hypot(ux, uy, uz);
     const pressure = len > 0 ? Math.min(1, Math.max(0.12, len)) : 1;
     const r = (this.width / 2) * pressure;
+    this.ctr[this.n * 3] = px;
+    this.ctr[this.n * 3 + 1] = py;
+    this.ctr[this.n * 3 + 2] = pz;
+    this.bmin.min(_dir.set(px, py, pz));
+    this.bmax.max(_dir);
     if (this.n === 0) {
       this.last.set(px, py, pz);
       this.firstU.set(ux, uy, uz);
@@ -213,6 +221,24 @@ export class Tube {
       a.clearUpdateRanges();
       a.needsUpdate = true;
     }
+  }
+
+  // how close is point p to this stroke's centre line? (Infinity if clearly far away)
+  distanceTo(p, reach) {
+    const r = reach + this.width / 2;
+    if (p.x < this.bmin.x - r || p.y < this.bmin.y - r || p.z < this.bmin.z - r) return Infinity;
+    if (p.x > this.bmax.x + r || p.y > this.bmax.y + r || p.z > this.bmax.z + r) return Infinity;
+    let best = Infinity;
+    for (let i = 0; i < this.n; i++) {
+      const dx = this.ctr[i * 3] - p.x, dy = this.ctr[i * 3 + 1] - p.y, dz = this.ctr[i * 3 + 2] - p.z;
+      const d = dx * dx + dy * dy + dz * dz;
+      if (d < best) best = d;
+    }
+    return Math.sqrt(best) - this.width / 2;
+  }
+
+  highlight(on) {
+    this.mesh.material.emissive.setHex(on ? 0x8a6d00 : 0x000000);
   }
 
   expandBox(box) {
@@ -274,6 +300,20 @@ export class StrokeSet {
     }
     return false;
   }
+  // the stroke nearest to point p within `reach` metres (for the eraser)
+  hit(p, reach) {
+    let best = null, bestD = reach;
+    for (const [id, r] of this.map) {
+      if (!r.distanceTo) continue;
+      const d = r.distanceTo(p, reach);
+      if (d < bestD) {
+        bestD = d;
+        best = id;
+      }
+    }
+    return best;
+  }
+
   box() {
     const b = new THREE.Box3();
     for (const r of this.map.values()) r.expandBox(b);

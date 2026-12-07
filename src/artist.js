@@ -144,7 +144,7 @@ for (let i = 0; i < 2; i++) {
   c.add(new THREE.Mesh(stickGeo, new THREE.MeshLambertMaterial({ color: 0x888888 })));
   c.userData = { tip, src: null, stroke: null, stickReady: true, aWas: false, bHeldSince: 0, cleared: false };
   c.addEventListener('connected', (e) => (c.userData.src = e.data));
-  c.addEventListener('squeezestart', () => undo());
+  // grip = eraser while held (see penInput); undo is on A / X
   c.addEventListener('disconnected', () => {
     endStroke(c);
     c.userData.src = null;
@@ -223,8 +223,8 @@ function drawController(g, ox, hand) {
     });
   };
   leader(stick, 180, right ? ['Stick: turn ◀▶', '▲▼: brush size'] : ['Stick: walk'], '#cfd6e4');
-  leader(top, 270, ['Tap: colour ' + (right ? '▸' : '◂'), 'Hold: clear all'], '#ffb703');
-  leader(low, 360, ['Undo'], '#8ecae6');
+  leader(top, 270, ['Tap: colour ' + (right ? '▸' : '◂'), 'Hold: clear yours'], '#ffb703');
+  leader(low, 360, ['Undo', 'your last thing'], '#8ecae6');
 
 
   // thumbstick
@@ -309,7 +309,7 @@ function drawHelp() {
   g.textAlign = 'center';
   g.fillStyle = '#ffb703';
   g.font = 'bold 30px sans-serif';
-  g.fillText('Trigger: paint (squeeze harder = thicker)   ·   Grip: undo', W / 2, 560);
+  g.fillText('Trigger: paint (harder = thicker)   ·   Hold grip: rubber', W / 2, 560);
   g.fillStyle = '#999';
   g.font = '24px sans-serif';
   if (turn) {
@@ -419,6 +419,7 @@ function endStroke(c) {
 
 function updateTips() {
   for (const c of controllers) {
+    if (c.userData.rubber) continue;
     c.userData.tip.material.color.set(COLORS[colorIdx]);
     c.userData.tip.scale.setScalar(Math.max(SIZES[sizeIdx] / 2, 0.004));
   }
@@ -503,17 +504,17 @@ function readButtons(c, now, dt) {
   if (!a && ud.aWas && now - ud.aSince < 400 && !finishing) undo();
   ud.aWas = a;
 
-  // B / Y: quick tap = colour (B next, Y previous), hold 1.5 s = clear everything
+  // B / Y: quick tap = colour (B next, Y previous), hold 1.5 s = clear your own strokes
   const b = !!gp.buttons[std ? 5 : 4]?.pressed;
   if (b) {
     if (!ud.bHeldSince) ud.bHeldSince = now;
     const held = now - ud.bHeldSince;
     if (!ud.cleared && held > 1500) {
-      net.send({ t: 'clear' });
-      flash('Cleared!');
+      net.send({ t: 'clearMine' }); // only YOUR strokes – clearing everything is done from the TV
+      flash('Cleared your strokes');
       ud.cleared = true;
     } else if (!ud.cleared && held > 500 && !ud.warned) {
-      flash('Hold to clear…');
+      flash('Hold to clear yours…');
       ud.warned = true;
     }
   } else {
@@ -529,11 +530,55 @@ const PEN_ON = 0.12; // trigger amount that starts a stroke
 const PEN_OFF = 0.05; // ...and that ends it
 const _raw = new THREE.Vector3();
 
+// ---- eraser: hold the grip, touch a stroke (it lights up), pull the trigger ----
+const ERASE_REACH = 0.035; // how close the rubber has to be (metres)
+const RUBBER = 0xff8fab;
+let hovered = new Map(); // controller -> stroke id it's touching
+function eraserInput(c, gp) {
+  const ud = c.userData;
+  const v = gp.buttons[0]?.value ?? 0;
+  ud.tip.getWorldPosition(_raw);
+  const id = strokes.hit(_raw, ERASE_REACH);
+  const old = hovered.get(c);
+  if (old !== id) {
+    if (old) strokes.map.get(old)?.highlight?.(false);
+    if (id) strokes.map.get(id)?.highlight?.(true);
+    if (id) hovered.set(c, id);
+    else hovered.delete(c);
+  }
+  // erase on trigger pull (or keep the trigger held and sweep through strokes)
+  if (id && v > 0.5) {
+    net.send({ t: 'erase', id });
+    hovered.delete(c);
+    sound.burst(ud.hand, { dur: 0.09, freq: 1400, q: 0.6, gain: 0.35 });
+  }
+}
+function setRubber(c, on) {
+  const ud = c.userData;
+  if (ud.rubber === on) return;
+  ud.rubber = on;
+  ud.tip.material.color.set(on ? RUBBER : COLORS[colorIdx]);
+  ud.tip.scale.setScalar(on ? ERASE_REACH * 0.7 : Math.max(SIZES[sizeIdx] / 2, 0.004));
+  if (!on) {
+    const id = hovered.get(c);
+    if (id) strokes.map.get(id)?.highlight?.(false);
+    hovered.delete(c);
+  }
+}
+
 function penInput(c, dt) {
   const ud = c.userData;
   const gp = ud.src?.gamepad;
   if (!gp) return;
   const v = gp.buttons[0]?.value ?? (gp.buttons[0]?.pressed ? 1 : 0);
+  const grip = !!gp.buttons[1]?.pressed;
+  // holding the grip turns the brush into a rubber (finish any stroke first)
+  if (grip && !ud.stroke) {
+    setRubber(c, true);
+    return eraserInput(c, gp);
+  }
+  if (!grip) setRubber(c, false);
+  if (ud.rubber) return;
   if (!ud.stroke && v > PEN_ON) {
     ud.tip.getWorldPosition(_raw);
     ud.sm = (ud.sm || new THREE.Vector3()).copy(_raw);

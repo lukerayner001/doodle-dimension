@@ -87,11 +87,14 @@ export function startTV(opts = {}) {
     $('codeBox').querySelector('.label').textContent = 'Watching room';
     $('joinLink').textContent = 'Join to draw: is.gd/doodledim';
     $('players').textContent = '';
-    const link = new ArtistLink(opts.watch, onLocal, (text, ok) => {
+    const link = new ArtistLink(opts.watch, (m) => {
+      if (m.t === 'hello') link.send({ t: 'tv' }); // tell the host this is a TV (allowed to clear everything)
+      onLocal(m);
+    }, (text, ok) => {
       $('tvStatus').textContent = text;
       $('tvStatus').className = ok ? 'ok' : 'bad';
     });
-    room = { clear() {}, sendTo() {}, locked: false, link };
+    room = { clear: () => link.send({ t: 'clear' }), sendTo() {}, locked: false, link };
   } else {
   room = new HostRoom({
     onGame: (conn, m) => game?.onMessage(conn, m),
@@ -126,9 +129,8 @@ export function startTV(opts = {}) {
     controls.autoRotate = !controls.autoRotate;
     $('spinBtn').textContent = `Spin: ${controls.autoRotate ? 'on' : 'off'}`;
   };
-  if (opts.watch) $('clearBtn').remove();
   if ($('clearBtn')) $('clearBtn').onclick = () => {
-    if (confirm('Clear the whole drawing?')) room.clear();
+    if (confirm('Clear the WHOLE drawing for everyone? This can’t be undone.')) room.clear();
   };
   const envBtn = $('envBtn');
   const showEnv = () => (envBtn.textContent = `Room: ${ENVIRONMENTS[christmas.name]}`);

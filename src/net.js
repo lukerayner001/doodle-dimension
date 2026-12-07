@@ -45,6 +45,60 @@ const send = (c, m) => {
   }
 };
 
+
+// ---------------- per-person undo history ----------------
+// Undo only ever reverses YOUR OWN last action: a stroke you drew, a stroke you rubbed out,
+// or clearing your strokes. Rubbed-out strokes are kept so undo can bring them back.
+class History {
+  constructor(strokes) {
+    this.strokes = strokes; // Map id -> {id, owner, color, width, d}
+    this.byCid = new Map();
+  }
+  push(cid, entry) {
+    if (!this.byCid.has(cid)) this.byCid.set(cid, []);
+    const h = this.byCid.get(cid);
+    h.push(entry);
+    if (h.length > 200) h.shift();
+  }
+  drew(cid, id) {
+    this.push(cid, { k: 'draw', id });
+  }
+  erase(cid, id) {
+    const s = this.strokes.get(id);
+    if (!s) return null;
+    this.strokes.delete(id);
+    this.push(cid, { k: 'erase', list: [s] });
+    return s;
+  }
+  clearMine(cid) {
+    const mine = [...this.strokes.values()].filter((s) => s.owner === cid);
+    if (!mine.length) return [];
+    mine.forEach((s) => this.strokes.delete(s.id));
+    this.push(cid, { k: 'erase', list: mine });
+    return mine;
+  }
+  // returns what changed: { removed: [ids], restored: [strokes] }
+  undo(cid) {
+    const h = this.byCid.get(cid) || [];
+    while (h.length) {
+      const e = h.pop();
+      if (e.k === 'draw') {
+        if (!this.strokes.has(e.id)) continue; // already rubbed out by someone: skip
+        this.strokes.delete(e.id);
+        return { removed: [e.id], restored: [] };
+      }
+      const back = e.list.filter((s) => !this.strokes.has(s.id));
+      if (!back.length) continue;
+      back.forEach((s) => this.strokes.set(s.id, s));
+      return { removed: [], restored: back };
+    }
+    return { removed: [], restored: [] };
+  }
+  reset() {
+    this.byCid.clear();
+  }
+}
+
 // ---------------- host (TV) ----------------
 export class HostRoom {
   // onLocal(msg): apply to the TV's own scene. onStatus(text, ok). onPlayers(count)
@@ -55,6 +109,7 @@ export class HostRoom {
     this.locked = false; // true during the game: no live drawing
     this.conns = new Set();
     this.strokes = new Map(); // id -> {id, owner, color, width, d}
+    this.history = new History(this.strokes);
     this.heads = new Map(); // cid -> {p, q}
     this.nextCid = 1;
     this.code = qs.get('room') ? cleanCode(qs.get('room')) : makeCode();
@@ -120,6 +175,12 @@ export class HostRoom {
     if (!skipLocal) this.onLocal(m);
   }
 
+  // send a whole stroke to everyone (used when undo brings one back)
+  emitStroke(st) {
+    this.emit({ t: 'start', id: st.id, color: st.color, width: st.width });
+    this.emit({ t: 'pts', id: st.id, d: st.d });
+  }
+
   // load a saved drawing into the room (strokes belong to nobody, so undo won't remove them)
   load(saved) {
     saved.forEach((s, i) => {
@@ -141,13 +202,15 @@ export class HostRoom {
     const local = !conn;
     const cid = conn ? conn.cid : this.localArtist ? 'H' : 0;
     const canDraw = conn || this.localArtist;
-    if (['start', 'pts', 'undo', 'clear'].includes(m.t)) this.version++;
+    if (['start', 'pts', 'undo', 'clear', 'erase', 'clearMine'].includes(m.t)) this.version++;
     switch (m.t) {
       case 'start':
         if (this.locked) return;
         if (!canDraw || typeof m.id !== 'string' || !m.id.startsWith(cid + '-')) return;
+        if (this.strokes.has(m.id)) return;
         if (!isNum(m.color) || !isNum(m.width)) return;
         this.strokes.set(m.id, { id: m.id, owner: cid, color: m.color, width: m.width, d: [] });
+        this.history.drew(cid, m.id);
         this.emit({ t: 'start', id: m.id, color: m.color, width: m.width }, conn, local);
         break;
       case 'pts': {
@@ -159,17 +222,32 @@ export class HostRoom {
         break;
       }
       case 'undo': {
-        if (this.locked) return;
-        let last = null;
-        for (const s of this.strokes.values()) if (s.owner === cid) last = s;
-        if (!last) return;
-        this.strokes.delete(last.id);
-        this.emit({ t: 'remove', id: last.id });
+        if (this.locked || !canDraw) return;
+        const { removed, restored } = this.history.undo(cid);
+        removed.forEach((id) => this.emit({ t: 'remove', id }));
+        restored.forEach((st) => this.emitStroke(st));
         break;
       }
+      case 'erase': {
+        // the rubber: anyone can rub out any stroke they touch (undo brings it back)
+        if (this.locked || !canDraw || typeof m.id !== 'string') return;
+        if (this.history.erase(cid, m.id)) this.emit({ t: 'remove', id: m.id });
+        break;
+      }
+      case 'clearMine': {
+        if (this.locked || !canDraw) return;
+        this.history.clearMine(cid).forEach((st) => this.emit({ t: 'remove', id: st.id }));
+        break;
+      }
+      case 'tv':
+        if (conn) conn.isTV = true; // a TV watching: allowed to clear everything
+        break;
       case 'clear':
+        // wiping the WHOLE drawing: only from a TV (so nobody can do it from a headset)
+        if (conn && !conn.isTV) return;
         if (this.locked && conn) return;
         this.strokes.clear();
+        this.history.reset();
         this.emit({ t: 'clear' });
         break;
       case 'head':
@@ -271,11 +349,13 @@ export class LocalLink {
     this.onMsg = onMsg;
     this.cid = 1;
     this.strokes = new Map();
+    this.history = new History(this.strokes);
   }
   send(m) {
     switch (m.t) {
       case 'start':
-        this.strokes.set(m.id, { color: m.color, width: m.width, d: [] });
+        this.strokes.set(m.id, { id: m.id, owner: 1, color: m.color, width: m.width, d: [] });
+        this.history.drew(1, m.id);
         break;
       case 'pts': {
         const s = this.strokes.get(m.id);
@@ -283,21 +363,25 @@ export class LocalLink {
         break;
       }
       case 'undo': {
-        const last = [...this.strokes.keys()].pop();
-        if (last) {
-          this.strokes.delete(last);
-          this.onMsg({ t: 'remove', id: last });
-        }
+        const { removed, restored } = this.history.undo(1);
+        removed.forEach((id) => this.onMsg({ t: 'remove', id }));
+        restored.forEach((st) => {
+          this.onMsg({ t: 'start', id: st.id, color: st.color, width: st.width });
+          this.onMsg({ t: 'pts', id: st.id, d: st.d });
+        });
         break;
       }
+      case 'erase':
+        if (this.history.erase(1, m.id)) this.onMsg({ t: 'remove', id: m.id });
+        break;
+      case 'clearMine':
       case 'clear':
-        this.strokes.clear();
-        this.onMsg({ t: 'clear' });
+        this.history.clearMine(1).forEach((st) => this.onMsg({ t: 'remove', id: st.id }));
         break;
     }
   }
   // strokes worth keeping (at least two points)
   drawing() {
-    return [...this.strokes.values()].filter((s) => s.d.length >= 12);
+    return [...this.strokes.values()].filter((s) => s.d.length >= 12).map(({ color, width, d }) => ({ color, width, d }));
   }
 }
