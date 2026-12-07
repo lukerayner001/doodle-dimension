@@ -72,6 +72,20 @@ async function turn() {
     location.reload();
   };
 
+  // straight to the TV room from here (the turn screen is where the headset usually is)
+  const goJoin = () => {
+    const c = cleanCode($('turnCode').value);
+    if (c.length !== 4) return ($('turnJoinErr').textContent = 'Type the 4-letter code shown on the TV');
+    history.replaceState(null, '', `?code=${c}`);
+    joinRoom(c);
+  };
+  $('turnJoin').onclick = goJoin;
+  $('turnCode').oninput = (e) => {
+    e.target.value = cleanCode(e.target.value);
+    $('turnJoinErr').textContent = '';
+  };
+  $('turnCode').onkeydown = (e) => e.key === 'Enter' && goJoin();
+
   const pickDeck = () => {
     $('deckPick').classList.remove('hidden');
     $('nameStep').classList.add('hidden');

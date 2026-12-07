@@ -322,7 +322,7 @@ export class Game {
       el.innerHTML = `
         <h2>🎄 Tonight’s game</h2>
         <div class="row"><b>Players</b> ${players.length ? chips(players.map((p) => p.name)) : '<i>On your phone: open the game link, tap <b>Play on your phone</b> and type the code</i>'}</div>
-        <div class="row"><b>Drawings</b> ${ready.length ? chips(ready.map((d) => d.artist), 'gold') : '<i>Put on each headset and join this room to send its drawings</i>'}
+        <div class="row"><b>Drawings</b> ${ready.length ? chips(ready.map((d) => d.artist), 'gold') : '<i>On each headset open <b>is.gd/doodledim</b>, type this code under <b>Game time? / join the TV room</b> and tap Join</i>'}
           ${loading.length ? `<span class="muted">receiving ${loading.length}…</span>` : ''}</div>
         <button class="startBtn" data-act="start" ${this.canStart() ? '' : 'disabled'}>Start the game ▶</button>
         <div class="muted small">${this.canStart() ? `${ready.length} drawing${ready.length === 1 ? '' : 's'} · ${players.length} players` : 'Needs at least 1 drawing and 2 players'}</div>`;
