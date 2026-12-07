@@ -3,7 +3,7 @@ import { startArtist } from './artist.js';
 import { startPhone } from './phone.js';
 import { cleanCode } from './net.js';
 import { deckFor } from './prompts.js';
-import { saveDrawing, listDrawings, clearDrawings, getSettings, setSettings, newId } from './store.js';
+import { saveDrawing, listDrawings, clearDrawings, getSettings, setSettings, newId, saveSketch, getSketch, listSketches, deleteSketch } from './store.js';
 
 const qs = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -18,6 +18,102 @@ const esc = (s) =>
 function host() {
   show('tvUI');
   startTV();
+}
+
+function watch(code) {
+  code = cleanCode(code);
+  if (code.length !== 4) return ($('watchErr').textContent = 'Type the 4-letter code shown in the headset');
+  history.replaceState(null, '', `?watch=${code}`);
+  show('tvUI');
+  startTV({ watch: code });
+}
+
+// ---------------- Quest: free draw (this headset hosts, friends join, TV can watch) ----------------
+const fmtWhen = (t) => {
+  const d = new Date(t);
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+};
+
+async function studio() {
+  show('studioUI');
+  const list = await listSketches().catch(() => []);
+  const box = $('sketchList');
+  if (list.length) {
+    box.innerHTML = list
+      .map(
+        (k) => `<div class="sketchRow" data-id="${esc(k.id)}">
+          <div class="nm"><b>${esc(k.name)}</b><span class="muted small">${fmtWhen(k.updated)} · ${k.strokes.length} strokes · ${k.env === 'white' ? 'White room' : 'Christmas room'}</span></div>
+          <button class="green" data-act="open">Continue</button><button class="alt" data-act="del">🗑</button></div>`
+      )
+      .join('');
+    box.querySelectorAll('.sketchRow').forEach((row) => {
+      const id = row.dataset.id;
+      row.querySelector('[data-act=open]').onclick = async () => openSketch(await getSketch(id));
+      row.querySelector('[data-act=del]').onclick = async () => {
+        if (!confirm('Delete this drawing? This can’t be undone.')) return;
+        await deleteSketch(id);
+        studio();
+      };
+    });
+  }
+  $('sketchNew').onclick = () => {
+    const name = $('sketchName').value.trim() || `Drawing ${fmtWhen(Date.now())}`;
+    const now = Date.now();
+    openSketch({ id: newId(), name: name.slice(0, 30), created: now, updated: now, env: getSettings().env || 'christmas', strokes: [] });
+  };
+  $('studioHome').onclick = () => (location.href = location.pathname);
+}
+
+function openSketch(sketch) {
+  setSettings({ env: sketch.env || 'christmas' }); // draw it in the room it was made in
+  history.replaceState(null, '', '?studio');
+  show('artistUI');
+  $('artistInfo').innerHTML = `<h2>✏️ ${esc(sketch.name)}</h2>
+    <div>Room code: <span id="studioCode" class="promptBox" style="display:inline-block;padding:4px 14px;margin:6px 0;font-size:1.6rem;letter-spacing:6px">····</span></div>
+    <div class="small">Friends: on their Quest open <b>is.gd/doodledim</b> and type the code to draw with you.<br>
+      TV: open the same link, under <b>On the TV</b> type the code and tap <b>Watch</b>.</div>
+    <p><span id="artistStatus">Opening room…</span> · <span id="studioPeople">just you</span></p>
+    <p><span id="saveState" class="muted small"></span> <button id="saveNow" class="green" style="padding:8px 14px">Save now</button>
+      <button id="studioBack" class="alt" style="padding:8px 14px">Saved drawings</button></p>
+    <p class="small muted">Press <b>Enter VR</b> at the bottom. It saves by itself every 20 seconds and when you leave VR.</p>`;
+  let handle = null;
+  let savedVersion = -1;
+  const save = async (why) => {
+    const room = handle?.room;
+    if (!room || room.version === savedVersion) return;
+    const version = room.version;
+    sketch.strokes = room.snapshot();
+    sketch.updated = Date.now();
+    try {
+      await saveSketch(sketch);
+      savedVersion = version;
+      $('saveState').textContent = `Saved ✓ ${new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+    } catch (e) {
+      $('saveState').textContent = 'Couldn’t save – is the headset storage full?';
+    }
+  };
+  handle = startArtist({
+    host: {
+      saved: sketch.strokes,
+      onCode: (code) => ($('studioCode').textContent = code),
+      onExitVR: () => save('left VR'),
+      onPeople: (n) => ($('studioPeople').textContent = n === 0 ? 'just you' : `${n} other${n === 1 ? '' : 's'} connected`),
+    },
+  });
+  savedVersion = handle.room.version; // nothing new yet
+  setInterval(() => save('auto'), 20000);
+  handle.room && document.addEventListener('visibilitychange', () => document.hidden && save('hidden'));
+  window.addEventListener('pagehide', () => save('leaving'));
+  $('saveNow').onclick = () => {
+    savedVersion = -1;
+    save('button');
+  };
+  $('studioBack').onclick = async () => {
+    await save('back');
+    location.href = location.pathname + '?studio';
+  };
+  window.__studio = { handle, save, sketch }; // for testing
+  return handle;
 }
 
 // ---------------- Quest: join the TV room (live draw + send saved drawings) ----------------
@@ -202,6 +298,16 @@ setupEnvButtons();
 
 // ---------------- home ----------------
 $('hostBtn').onclick = host;
+$('studioBtn').onclick = () => {
+  history.replaceState(null, '', '?studio');
+  studio();
+};
+$('watchBtn').onclick = () => watch($('watchCode').value);
+$('watchCode').addEventListener('input', (e) => {
+  e.target.value = cleanCode(e.target.value);
+  $('watchErr').textContent = '';
+});
+$('watchCode').addEventListener('keydown', (e) => e.key === 'Enter' && watch(e.target.value));
 $('turnBtn').onclick = () => {
   history.replaceState(null, '', '?turn');
   turn();
@@ -219,6 +325,8 @@ $('phoneCode').addEventListener('keydown', (e) => e.key === 'Enter' && phone());
 $('phoneName').value = getSettings().phoneName || '';
 
 if (qs.has('host')) host();
+else if (qs.get('watch')) watch(qs.get('watch'));
+else if (qs.has('studio')) studio();
 else if (qs.has('turn')) turn();
 else {
   const c = cleanCode(qs.get('code') || qs.get('play') || '');

@@ -5,9 +5,10 @@ import { buildEnvironment } from './room.js';
 import { getSettings } from './store.js';
 import { addControllerHints } from './hints.js';
 import { DrawSound, unlockAudio } from './sound.js';
-import { ArtistLink, LocalLink } from './net.js';
+import { ArtistLink, LocalLink, HostRoom, HostLink } from './net.js';
 
-// opts.code  -> live drawing in a TV room
+// opts.host  -> { saved, onCode(code), onPeople(n), onStatus } : this Quest hosts a free-draw room
+// opts.code  -> live drawing in a TV room (or a friend's free-draw room)
 // opts.turn  -> { prompt, onExitVR } : offline "take your turn" drawing, kept on this headset
 // opts.onMessage -> extra handler for room messages
 export function startArtist(opts) {
@@ -55,21 +56,76 @@ const strokes = new StrokeSet(scene);
 
 // ---- network ----
 const statusEl = document.getElementById('artistStatus');
+// other artists' heads, so you can see who you're drawing with
+const others = new Map();
+const headColors = [0xffb703, 0x8ecae6, 0xf28482, 0x90be6d, 0xcdb4db];
+function otherHead(cid, p, q) {
+  let h = others.get(cid);
+  if (!h) {
+    h = new THREE.Group();
+    const n = typeof cid === 'number' ? cid : 0;
+    h.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 0.24), new THREE.MeshLambertMaterial({ color: headColors[n % headColors.length] })));
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.09, 0.02), new THREE.MeshBasicMaterial({ color: 0x111111 }));
+    visor.position.set(0, 0.01, -0.125);
+    h.add(visor);
+    scene.add(h);
+    others.set(cid, h);
+  }
+  h.userData.p = new THREE.Vector3().fromArray(p);
+  h.userData.q = new THREE.Quaternion().fromArray(q);
+  if (!h.userData.seen) {
+    h.position.copy(h.userData.p);
+    h.quaternion.copy(h.userData.q);
+    h.userData.seen = true;
+  }
+}
+function dropHead(cid) {
+  others.get(cid)?.removeFromParent();
+  others.delete(cid);
+}
+
+const setStatus = (text, ok) => {
+  if (statusEl) {
+    statusEl.textContent = text;
+    statusEl.className = ok ? 'ok' : 'bad';
+  }
+  floorRing.material.color.set(ok ? 0x55ff55 : 0xff4444);
+  opts.host?.onStatus?.(text, ok);
+};
 const onRoomMsg = (m) => {
   strokes.handle(m);
+  if (m.t === 'hello') {
+    for (const cid of [...others.keys()]) dropHead(cid);
+    for (const h of m.heads || []) if (h.cid !== net?.cid) otherHead(h.cid, h.p, h.q);
+  }
+  if (m.t === 'head' && m.cid !== net?.cid) otherHead(m.cid, m.p, m.q);
+  if (m.t === 'bye') dropHead(m.cid);
   opts.onMessage?.(m, net);
 };
-const net = turn
-  ? new LocalLink(onRoomMsg)
-  : new ArtistLink(opts.code, onRoomMsg, (text, ok) => {
-      if (statusEl) {
-        statusEl.textContent = text;
-        statusEl.className = ok ? 'ok' : 'bad';
-      }
-      floorRing.material.color.set(ok ? 0x55ff55 : 0xff4444);
-    });
+let hostRoom = null;
+let hostCode = '';
+let net;
+if (turn) net = new LocalLink(onRoomMsg);
+else if (opts.host) {
+  hostRoom = new HostRoom({
+    localArtist: true,
+    onLocal: onRoomMsg,
+    onStatus: setStatus,
+    onPlayers: (n) => opts.host.onPeople?.(n),
+    onCode: (code) => {
+      hostCode = code;
+      opts.host.onCode?.(code);
+      drawHelp();
+    },
+  });
+  net = new HostLink(hostRoom);
+  if (opts.host.saved?.length) hostRoom.load(opts.host.saved);
+} else net = new ArtistLink(opts.code, onRoomMsg, setStatus);
 if (turn) floorRing.visible = false;
-renderer.xr.addEventListener('sessionend', () => turn?.onExitVR?.());
+renderer.xr.addEventListener('sessionend', () => {
+  turn?.onExitVR?.();
+  opts.host?.onExitVR?.();
+});
 
 window.__artist = net; // handy for testing
 
@@ -260,6 +316,10 @@ function drawHelp() {
     g.fillStyle = '#5f5';
     g.font = 'bold 26px sans-serif';
     g.fillText('Finished? Hold A + X together for 2 seconds', W / 2, 605);
+  } else if (opts.host) {
+    g.fillStyle = '#ffb703';
+    g.font = 'bold 28px sans-serif';
+    g.fillText(hostCode ? `Room code ${hostCode}  ·  friends join at is.gd/doodledim` : 'Opening room…', W / 2, 605);
   } else {
     g.fillText('Press the left stick in to hide / show this board', W / 2, 605);
   }
@@ -584,6 +644,11 @@ renderer.setAnimationLoop(() => {
   }
   checkFinish(now);
   placeListener();
+  for (const h of others.values()) {
+    if (!h.userData.p) continue;
+    h.position.lerp(h.userData.p, 0.25);
+    h.quaternion.slerp(h.userData.q, 0.25);
+  }
   if (renderer.xr.isPresenting && now - lastHeadSend > 100) {
     lastHeadSend = now;
     camera.getWorldPosition(_p);
@@ -603,5 +668,5 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-return { net, refresh: drawHelp };
+return { net, refresh: drawHelp, room: hostRoom };
 }

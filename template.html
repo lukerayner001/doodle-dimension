@@ -131,6 +131,12 @@
   #gamePanel .scores li.top { background: #c98d00; }
   #gamePanel .scores em { color: #9f9; font-style: normal; font-size: 1.1rem; }
   body.in-game #tvButtons { display: none; }
+  body.watching #copyBtn, body.watching #gamePanel { display: none; }
+  .sketchRow { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #2b3140; text-align: left; }
+  .sketchRow:last-child { border-bottom: 0; }
+  .sketchRow .nm { flex: 1; min-width: 0; }
+  .sketchRow .nm b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sketchRow button { padding: 10px 14px; }
   body.in-game #codeBox { transform: scale(.8); transform-origin: top left; }
 </style>
 </head>
@@ -145,7 +151,8 @@
       <p>Take your turn: get a secret prompt and draw it.</p>
       <div class="seg envSeg"><button data-env="christmas">🎄 Christmas room</button><button data-env="white">⬜ White room</button></div>
       <button id="turnBtn" class="big red">Take your turn to draw</button>
-      <div class="or">or join the TV room (sends the saved drawings, or just draw live):</div>
+      <button id="studioBtn" class="big blue" style="margin-top:10px">✏️ Free draw</button>
+      <div class="or">or join a room – the TV game (sends your saved drawings) or a friend’s free draw:</div>
       <div class="smallJoin">
         <input id="codeInput" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
         <button id="joinBtn">Join</button>
@@ -163,7 +170,13 @@
     <div class="card">
       <h2>📺 On the TV / PC</h2>
       <p>Hosts the room and runs the game.</p>
-      <button id="hostBtn" class="big blue">Host a room</button>
+      <button id="hostBtn" class="big blue">Host a game room</button>
+      <div class="or">or watch someone’s free drawing:</div>
+      <div class="smallJoin">
+        <input id="watchCode" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button id="watchBtn">Watch</button>
+      </div>
+      <div id="watchErr" class="err"></div>
     </div>
   </main>
 </section>
@@ -195,6 +208,24 @@
       <div id="turnJoinErr" class="err"></div>
     </div>
     <button id="deleteAll" class="alt hidden" style="padding:8px 14px">Delete saved drawings…</button>
+  </main>
+</section>
+
+<section id="studioUI" class="screen hidden page">
+  <main>
+    <h1>✏️ Free draw</h1>
+    <div class="card">
+      <h2>New drawing</h2>
+      <input id="sketchName" class="txtIn" maxlength="30" placeholder="Name it (e.g. Snowman village)" autocomplete="off">
+      <div class="seg envSeg"><button data-env="christmas">🎄 Christmas room</button><button data-env="white">⬜ White room</button></div>
+      <button id="sketchNew" class="big red">Start drawing</button>
+      <p class="muted small">You’ll get a code: friends type it on their Quest to draw with you, and the TV can watch.</p>
+    </div>
+    <div class="card">
+      <h2>Carry on with…</h2>
+      <div id="sketchList"><p class="muted">Nothing saved on this headset yet.</p></div>
+    </div>
+    <button id="studioHome" class="alt" style="padding:10px 18px">← Back</button>
   </main>
 </section>
 

@@ -4,10 +4,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { StrokeSet } from './ribbon.js';
 import { buildEnvironment, ENVIRONMENTS } from './room.js';
 import { getSettings, setSettings } from './store.js';
-import { HostRoom } from './net.js';
+import { HostRoom, ArtistLink } from './net.js';
 import { Game } from './game.js';
 
-export function startTV() {
+// opts.watch = room code: just watch someone's free-draw room (no game)
+export function startTV(opts = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -69,14 +70,33 @@ export function startTV() {
   // ---- room ----
   const $ = (id) => document.getElementById(id);
   let game = null;
-  const room = new HostRoom({
+  const onLocal = (m) => {
+    if (m.t === 'hello') {
+      for (const cid of [...heads.keys()]) removeHead(cid);
+      for (const h of m.heads || []) setHead(h.cid, h.p, h.q);
+    }
+    if (strokes.handle(m)) return;
+    if (m.t === 'head') setHead(m.cid, m.p, m.q);
+    if (m.t === 'bye') removeHead(m.cid);
+  };
+  let room;
+  if (opts.watch) {
+    // watching only: join the room like a quiet guest
+    document.body.classList.add('watching');
+    $('roomCode').textContent = opts.watch;
+    $('codeBox').querySelector('.label').textContent = 'Watching room';
+    $('joinLink').textContent = 'Join to draw: is.gd/doodledim';
+    $('players').textContent = '';
+    const link = new ArtistLink(opts.watch, onLocal, (text, ok) => {
+      $('tvStatus').textContent = text;
+      $('tvStatus').className = ok ? 'ok' : 'bad';
+    });
+    room = { clear() {}, sendTo() {}, locked: false, link };
+  } else {
+  room = new HostRoom({
     onGame: (conn, m) => game?.onMessage(conn, m),
     onLeave: (conn) => game?.onLeave(conn),
-    onLocal: (m) => {
-      if (strokes.handle(m)) return;
-      if (m.t === 'head') setHead(m.cid, m.p, m.q);
-      if (m.t === 'bye') removeHead(m.cid);
-    },
+    onLocal,
     onStatus: (text, ok) => {
       $('tvStatus').textContent = text;
       $('tvStatus').className = ok ? 'ok' : 'bad';
@@ -98,6 +118,7 @@ export function startTV() {
       history.replaceState(null, '', `?host&room=${code}`);
     },
   });
+  }
   window.__room = room; // handy for testing
 
   // ---- buttons ----
@@ -105,7 +126,8 @@ export function startTV() {
     controls.autoRotate = !controls.autoRotate;
     $('spinBtn').textContent = `Spin: ${controls.autoRotate ? 'on' : 'off'}`;
   };
-  $('clearBtn').onclick = () => {
+  if (opts.watch) $('clearBtn').remove();
+  if ($('clearBtn')) $('clearBtn').onclick = () => {
     if (confirm('Clear the whole drawing?')) room.clear();
   };
   const envBtn = $('envBtn');
@@ -164,7 +186,7 @@ export function startTV() {
     if (sidebar) camera.setViewOffset(w, h, w * 0.21, 0, w, h);
     else camera.clearViewOffset();
   }
-  game = new Game({
+  if (!opts.watch) game = new Game({
     panel: $('gamePanel'),
     send: (conn, m) => room.sendTo(conn, m),
     lockDrawing: (on) => {

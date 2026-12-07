@@ -21,7 +21,12 @@ Paint in the air on a Meta Quest and everyone watches it appear live on the TV, 
 
 **Rooms:** draw in the cosy **Christmas room** or an endless **White room** – pick on the Quest's home or turn screen, and with the *Room* button on the TV. (In the white room, white paint becomes light grey so it shows up.)
 
-**Free draw:** join the TV room on a Quest any time before the game starts and draw live on the TV.
+## Free draw (separate from the game)
+- On a Quest tap **✏️ Free draw**, name the drawing, pick the room and **Start drawing**. That headset hosts it and shows a **room code** (also on the board in VR).
+- **Friends** type the code on their Quest (home screen, *join a room*) to draw in the same space – you see each other's heads.
+- **The TV** can watch: open the link, under *On the TV* type the code and tap **Watch**.
+- It **saves itself** on the hosting headset every 20 seconds and when you leave VR (or tap *Save now*). Next time, **Free draw → Carry on with…** reopens it with a new code. Strokes from earlier sessions can't be undone, only cleared.
+- If the hosting headset leaves, the room closes for everyone.
 
 ## Controls (in VR)
 | | |

@@ -48,8 +48,10 @@ const send = (c, m) => {
 // ---------------- host (TV) ----------------
 export class HostRoom {
   // onLocal(msg): apply to the TV's own scene. onStatus(text, ok). onPlayers(count)
-  constructor({ onLocal, onStatus, onPlayers, onCode, onGame, onLeave }) {
-    Object.assign(this, { onLocal, onStatus, onPlayers, onCode, onGame, onLeave });
+  // localArtist: this device also draws (a Quest hosting free draw) as artist "H"
+  constructor({ onLocal, onStatus, onPlayers, onCode, onGame, onLeave, localArtist = false }) {
+    Object.assign(this, { onLocal, onStatus, onPlayers, onCode, onGame, onLeave, localArtist });
+    this.version = 0; // goes up whenever the drawing changes (for autosave)
     this.locked = false; // true during the game: no live drawing
     this.conns = new Set();
     this.strokes = new Map(); // id -> {id, owner, color, width, d}
@@ -112,30 +114,48 @@ export class HostRoom {
     this.onPlayers(this.conns.size);
   }
 
-  // send to every artist except `except`, and to the TV scene
-  emit(m, except) {
+  // send to everyone except `except`, and to this device's own scene (unless it made the change itself)
+  emit(m, except, skipLocal = false) {
     for (const c of this.conns) if (c !== except) send(c, m);
-    this.onLocal(m);
+    if (!skipLocal) this.onLocal(m);
   }
 
-  // conn = null means the TV itself
+  // load a saved drawing into the room (strokes belong to nobody, so undo won't remove them)
+  load(saved) {
+    saved.forEach((s, i) => {
+      const id = `L-${i + 1}`;
+      this.strokes.set(id, { id, owner: 'L', color: s.color, width: s.width, d: [...s.d] });
+      this.onLocal({ t: 'start', id, color: s.color, width: s.width });
+      this.onLocal({ t: 'pts', id, d: s.d });
+    });
+  }
+
+  // the drawing as plain data, for saving
+  snapshot() {
+    return [...this.strokes.values()].filter((s) => s.d.length >= 12).map(({ color, width, d }) => ({ color, width, d }));
+  }
+
+  // conn = null means this device itself (the TV, or the hosting Quest)
   handle(conn, m) {
     if (!m || typeof m !== 'object') return;
-    const cid = conn ? conn.cid : 0;
+    const local = !conn;
+    const cid = conn ? conn.cid : this.localArtist ? 'H' : 0;
+    const canDraw = conn || this.localArtist;
+    if (['start', 'pts', 'undo', 'clear'].includes(m.t)) this.version++;
     switch (m.t) {
       case 'start':
         if (this.locked) return;
-        if (!conn || typeof m.id !== 'string' || !m.id.startsWith(cid + '-')) return;
+        if (!canDraw || typeof m.id !== 'string' || !m.id.startsWith(cid + '-')) return;
         if (!isNum(m.color) || !isNum(m.width)) return;
         this.strokes.set(m.id, { id: m.id, owner: cid, color: m.color, width: m.width, d: [] });
-        this.emit({ t: 'start', id: m.id, color: m.color, width: m.width }, conn);
+        this.emit({ t: 'start', id: m.id, color: m.color, width: m.width }, conn, local);
         break;
       case 'pts': {
         const s = this.strokes.get(m.id);
         if (!s || s.owner !== cid || !Array.isArray(m.d) || !m.d.every(isNum)) return;
         if (s.d.length + m.d.length > MAX_POINTS_PER_STROKE) return;
         for (const v of m.d) s.d.push(v);
-        this.emit({ t: 'pts', id: m.id, d: m.d }, conn);
+        this.emit({ t: 'pts', id: m.id, d: m.d }, conn, local);
         break;
       }
       case 'undo': {
@@ -153,10 +173,10 @@ export class HostRoom {
         this.emit({ t: 'clear' });
         break;
       case 'head':
-        if (!conn || !Array.isArray(m.p) || !Array.isArray(m.q)) return;
+        if (!canDraw || !Array.isArray(m.p) || !Array.isArray(m.q)) return;
         if (!m.p.every(isNum) || !m.q.every(isNum)) return;
         this.heads.set(cid, { p: m.p, q: m.q });
-        this.emit({ t: 'head', cid, p: m.p, q: m.q }, conn);
+        this.emit({ t: 'head', cid, p: m.p, q: m.q }, conn, local);
         break;
       default:
         if (conn) this.onGame?.(conn, m);
@@ -230,6 +250,17 @@ export class ArtistLink {
 
   send(m) {
     send(this.conn, m);
+  }
+}
+
+// ---------------- the hosting Quest's own pen (free draw) ----------------
+export class HostLink {
+  constructor(room) {
+    this.room = room;
+    this.cid = 'H';
+  }
+  send(m) {
+    this.room.handle(null, m);
   }
 }
 
