@@ -3,6 +3,7 @@ import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { StrokeSet } from './ribbon.js';
 import { buildChristmasRoom, clampToRoom } from './room.js';
 import { addControllerHints } from './hints.js';
+import { DrawSound, unlockAudio } from './sound.js';
 import { ArtistLink, LocalLink } from './net.js';
 
 // opts.code  -> live drawing in a TV room
@@ -10,6 +11,8 @@ import { ArtistLink, LocalLink } from './net.js';
 // opts.onMessage -> extra handler for room messages
 export function startArtist(opts) {
 const turn = opts.turn || null;
+unlockAudio();
+const sound = new DrawSound();
 const COLORS = [0xff3b30, 0xff9500, 0xffcc00, 0x34c759, 0x00c7be, 0x007aff, 0xaf52de, 0xff2d92, 0xffffff, 0x333333];
 const SIZES = [0.004, 0.008, 0.016, 0.03];
 const MIN_STEP = 0.004; // metres between points
@@ -77,6 +80,7 @@ const MOVE_SPEED = 1.5; // metres per second
 
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i);
+  const hand = i;
   const tip = new THREE.Mesh(tipGeo, new THREE.MeshBasicMaterial({ color: COLORS[colorIdx] }));
   tip.position.set(0, 0, -TIP_OFFSET);
   c.add(tip);
@@ -88,8 +92,15 @@ for (let i = 0; i < 2; i++) {
     endStroke(c);
     c.userData.src = null;
   });
-  c.addEventListener('selectstart', () => startStroke(c));
-  c.addEventListener('selectend', () => endStroke(c));
+  c.addEventListener('selectstart', () => {
+    c.userData.hand = hand;
+    startStroke(c);
+    if (c.userData.stroke) sound.down(hand, sizeIdx);
+  });
+  c.addEventListener('selectend', () => {
+    if (c.userData.stroke) sound.up(hand, sizeIdx);
+    endStroke(c);
+  });
   rig.add(c);
   controllers.push(c);
 }
@@ -464,7 +475,7 @@ function paint(c) {
   if (s.r.n > 0 && _p.distanceTo(s.r.last) < MIN_STEP) return;
   if (s.r.full) {
     // stroke hit its length limit: carry on as a new stroke
-    endStroke(c);
+    endStroke(c); // stroke hit its length limit: carry straight on (no pen sounds)
     startStroke(c);
     return paint(c);
   }
@@ -473,6 +484,33 @@ function paint(c) {
     +_p.x.toFixed(4), +_p.y.toFixed(4), +_p.z.toFixed(4),
     +_u.x.toFixed(3), +_u.y.toFixed(3), +_u.z.toFixed(3)
   );
+}
+
+// scratch sound follows how fast the brush tip moves
+const _tipNow = new THREE.Vector3();
+const _lf = new THREE.Vector3();
+const _lu = new THREE.Vector3();
+const _lp = new THREE.Vector3();
+const _lq = new THREE.Quaternion();
+function penSound(c, dt) {
+  const ud = c.userData;
+  if (ud.hand === undefined) return;
+  ud.tip.getWorldPosition(_tipNow);
+  if (ud.stroke && ud.lastTip && dt > 0) {
+    const speed = _tipNow.distanceTo(ud.lastTip) / dt;
+    sound.place(ud.hand, _tipNow);
+    sound.scratch(ud.hand, speed, sizeIdx);
+  } else if (!ud.stroke) {
+    sound.stopScratch(ud.hand);
+  }
+  ud.lastTip = (ud.lastTip || new THREE.Vector3()).copy(_tipNow);
+}
+function placeListener() {
+  camera.getWorldPosition(_lp);
+  camera.getWorldQuaternion(_lq);
+  _lf.set(0, 0, -1).applyQuaternion(_lq);
+  _lu.set(0, 1, 0).applyQuaternion(_lq);
+  sound.listener(_lp, _lf, _lu);
 }
 
 // turn mode: hold A and X together to finish
@@ -512,9 +550,11 @@ renderer.setAnimationLoop(() => {
   for (const c of controllers) {
     readButtons(c, now, dt);
     paint(c);
+    penSound(c, dt);
     flush(c);
   }
   checkFinish(now);
+  placeListener();
   if (renderer.xr.isPresenting && now - lastHeadSend > 100) {
     lastHeadSend = now;
     camera.getWorldPosition(_p);
