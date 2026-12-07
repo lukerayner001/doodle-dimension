@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { StrokeSet } from './ribbon.js';
-import { buildChristmasRoom } from './room.js';
+import { buildEnvironment, ENVIRONMENTS } from './room.js';
+import { getSettings, setSettings } from './store.js';
 import { HostRoom } from './net.js';
 import { Game } from './game.js';
 
@@ -17,7 +18,7 @@ export function startTV() {
   const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.01, 100);
   camera.position.set(0.6, 1.8, 1.8);
 
-  const christmas = buildChristmasRoom(scene);
+  let christmas = buildEnvironment(scene, getSettings().env);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(0, 1.3, -0.5);
@@ -106,6 +107,17 @@ export function startTV() {
   $('clearBtn').onclick = () => {
     if (confirm('Clear the whole drawing?')) room.clear();
   };
+  const envBtn = $('envBtn');
+  const showEnv = () => (envBtn.textContent = `Room: ${ENVIRONMENTS[christmas.name]}`);
+  showEnv();
+  envBtn.onclick = () => {
+    const next = christmas.name === 'white' ? 'christmas' : 'white';
+    christmas.dispose();
+    christmas = buildEnvironment(scene, next);
+    setSettings({ env: next });
+    if (!christmas.backdrop) backdrop.visible = false;
+    showEnv();
+  };
   $('fullBtn').onclick = () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen?.();
@@ -165,7 +177,7 @@ export function startTV() {
       if (!d) return;
       d.strokes.forEach((s, i) => strokes.start(`game-${d.id}-${i}`, s.color, s.width).addMany(s.d));
       const box = strokes.box();
-      backdrop.visible = !box.isEmpty();
+      backdrop.visible = !box.isEmpty() && christmas.backdrop;
       if (!box.isEmpty()) {
         box.getCenter(backdropInfo.center);
         backdropInfo.size = box.getSize(new THREE.Vector3()).length();

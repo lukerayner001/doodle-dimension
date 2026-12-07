@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { StrokeSet } from './ribbon.js';
-import { buildChristmasRoom, clampToRoom } from './room.js';
+import { buildEnvironment } from './room.js';
+import { getSettings } from './store.js';
 import { addControllerHints } from './hints.js';
 import { DrawSound, unlockAudio } from './sound.js';
 import { ArtistLink, LocalLink } from './net.js';
@@ -39,7 +40,7 @@ camera.position.set(0, 1.6, 0.5);
 const rig = new THREE.Group();
 rig.add(camera);
 
-const christmas = buildChristmasRoom(scene);
+const christmas = buildEnvironment(scene, getSettings().env);
 
 const floorRing = new THREE.Mesh(
   new THREE.RingGeometry(0.45, 0.5, 48).rotateX(-Math.PI / 2),
@@ -107,6 +108,10 @@ for (let i = 0; i < 2; i++) {
 
 // ---- help board: floats low on your left and follows you ----
 const COLOR_NAMES = ['Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Blue', 'Purple', 'Pink', 'White', 'Black'];
+if (christmas.name === 'white') {
+  COLORS[8] = 0xa9afba; // white would vanish on white
+  COLOR_NAMES[8] = 'Grey';
+}
 const SIZE_NAMES = ['Fine', 'Medium', 'Thick', 'Chunky'];
 const helpCanvas = document.createElement('canvas');
 helpCanvas.width = 1024;
@@ -389,7 +394,7 @@ function move(ax, ay, dt) {
   _right.crossVectors(_fwd, _up);
   rig.position.addScaledVector(_fwd, -ay * MOVE_SPEED * dt);
   rig.position.addScaledVector(_right, ax * MOVE_SPEED * dt);
-  clampToRoom(rig.position);
+  christmas.clamp(rig.position);
 }
 
 const SNAP_TURN = Math.PI / 6; // 30 degrees per flick

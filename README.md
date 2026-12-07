@@ -19,6 +19,8 @@ Paint in the air on a Meta Quest and everyone watches it appear live on the TV, 
    - Picking the real title: **+1000** · each person your fake fools: **+500** · the artist gets **+500** for everyone who guesses theirs.
 5. Highest score wins. Saved drawings stay on the headsets until you delete them (bottom of the *Take your turn* screen).
 
+**Rooms:** draw in the cosy **Christmas room** or an endless **White room** – pick on the Quest's home or turn screen, and with the *Room* button on the TV. (In the white room, white paint becomes light grey so it shows up.)
+
 **Free draw:** join the TV room on a Quest any time before the game starts and draw live on the TV.
 
 ## Controls (in VR)

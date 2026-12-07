@@ -29,8 +29,12 @@ function mesh(geo, mat, x = 0, y = 0, z = 0, parent) {
 }
 
 export function buildChristmasRoom(scene) {
+  // everything lives in `env`, so the whole room can be swapped out
+  const env = new THREE.Group();
+  scene.add(env);
   const room = new THREE.Group();
-  scene.add(room);
+  env.add(room);
+  scene.fog = null;
   const { minX, maxX, minZ, maxZ, height } = ROOM;
   const W = maxX - minX;
   const D = maxZ - minZ;
@@ -105,13 +109,13 @@ export function buildChristmasRoom(scene) {
   rug.rotation.x = -Math.PI / 2;
 
   // ---------- lighting ----------
-  scene.add(new THREE.HemisphereLight(0xffe2c0, 0x3a2418, 1.6));
+  env.add(new THREE.HemisphereLight(0xffe2c0, 0x3a2418, 1.6));
   const ceilingLight = new THREE.DirectionalLight(0xfff1dd, 0.8);
   ceilingLight.position.set(1, 4, 2);
-  scene.add(ceilingLight);
+  env.add(ceilingLight);
   const fireLight = new THREE.PointLight(0xff8a3d, 6, 7, 1.6);
   fireLight.position.set(0, 0.6, minZ + 0.7);
-  scene.add(fireLight);
+  env.add(fireLight);
 
   // ---------- fireplace (back wall, behind the drawing) ----------
   const fp = new THREE.Group();
@@ -431,7 +435,13 @@ export function buildChristmasRoom(scene) {
     snowGeo.attributes.position.needsUpdate = true;
   }
 
-  return { group: room, update };
+  return {
+    name: 'christmas',
+    update,
+    clamp: (v) => clampToRoom(v),
+    backdrop: true,
+    dispose: () => disposeTree(scene, env),
+  };
 }
 
 function mergeStatic(root) {
@@ -464,6 +474,76 @@ function mergeStatic(root) {
   // the merged mesh is already in world space, so it goes in the room's parent (the scene)
   const big = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true }));
   root.parent.add(big);
+}
+
+function disposeTree(scene, root) {
+  scene.remove(root);
+  root.traverse((o) => {
+    o.geometry?.dispose();
+    const m = o.material;
+    if (m) (Array.isArray(m) ? m : [m]).forEach((x) => {
+      x.map?.dispose();
+      x.dispose();
+    });
+  });
+}
+
+// ---------- endless white room ----------
+export function buildWhiteRoom(scene) {
+  const env = new THREE.Group();
+  scene.add(env);
+  const white = 0xf3f4f6;
+  scene.background = new THREE.Color(white);
+  scene.fog = new THREE.Fog(white, 6, 26); // floor fades into white: no horizon
+
+  env.add(new THREE.HemisphereLight(0xffffff, 0xd8dbe2, 2.4));
+  const key = new THREE.DirectionalLight(0xffffff, 0.9);
+  key.position.set(2, 5, 3);
+  env.add(key);
+
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshLambertMaterial({ color: 0xfbfbfc }));
+  floor.rotation.x = -Math.PI / 2;
+  env.add(floor);
+
+  // very faint grid that fades out with distance – helps judge depth while drawing
+  const grid = new THREE.GridHelper(40, 80, 0xd9dce3, 0xe6e8ed);
+  grid.position.y = 0.002;
+  env.add(grid);
+
+  // soft shadow spot where you stand
+  const spotTex = canvasTex(128, 128, (g, w, h) => {
+    const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    grad.addColorStop(0, 'rgba(120,125,140,0.35)');
+    grad.addColorStop(1, 'rgba(120,125,140,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+  });
+  const spot = new THREE.Mesh(
+    new THREE.CircleGeometry(0.7, 32),
+    new THREE.MeshBasicMaterial({ map: spotTex, transparent: true, depthWrite: false })
+  );
+  spot.rotation.x = -Math.PI / 2;
+  spot.position.set(0, 0.004, -0.3);
+  env.add(spot);
+
+  return {
+    name: 'white',
+    update: () => {},
+    clamp: (v) => {
+      v.x = THREE.MathUtils.clamp(v.x, -18, 18);
+      v.z = THREE.MathUtils.clamp(v.z, -18, 18);
+    },
+    backdrop: false,
+    dispose: () => {
+      scene.fog = null;
+      disposeTree(scene, env);
+    },
+  };
+}
+
+export const ENVIRONMENTS = { christmas: 'Christmas room', white: 'White room' };
+export function buildEnvironment(scene, name) {
+  return name === 'white' ? buildWhiteRoom(scene) : buildChristmasRoom(scene);
 }
 
 // keep a walker inside the room

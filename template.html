@@ -46,8 +46,8 @@
   #joinLink { font-size: .85rem; color: #aab; }
   #codeBox .meta { margin-top: 6px; display: flex; gap: 12px; align-items: center; font-size: .95rem; }
   #tvButtons { pointer-events: auto; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-  #tvButtons button { padding: 9px 16px; background: rgba(255,255,255,.14); }
-  #tvButtons button:hover { background: rgba(255,255,255,.25); }
+  #tvButtons button { padding: 9px 16px; background: rgba(20,22,28,.62); }
+  #tvButtons button:hover { background: rgba(20,22,28,.85); }
   #tvButtons .danger { background: #b8322a; }
   #copyBtn { padding: 4px 10px; font-size: .8rem; background: rgba(255,255,255,.14); }
   #tvHint { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; color: #889; font-size: 14px; pointer-events: none; }
@@ -143,6 +143,7 @@
     <div class="card">
       <h2>🥽 On the Quest</h2>
       <p>Take your turn: get a secret prompt and draw it.</p>
+      <div class="seg envSeg"><button data-env="christmas">🎄 Christmas room</button><button data-env="white">⬜ White room</button></div>
       <button id="turnBtn" class="big red">Take your turn to draw</button>
       <div class="or">or join the TV room (sends the saved drawings, or just draw live):</div>
       <div class="smallJoin">
@@ -176,6 +177,7 @@
       <p class="muted small">So the two headsets never give out the same prompt.</p>
     </div>
     <div id="nameStep">
+      <div class="seg envSeg"><button data-env="christmas">🎄 Christmas room</button><button data-env="white">⬜ White room</button></div>
       <input id="turnName" class="txtIn" maxlength="16" placeholder="Your name" autocomplete="off">
       <p class="muted small">Use the same name you’ll use on your phone tonight.</p>
       <button id="turnGo" class="big red">Get my secret prompt</button>
@@ -212,6 +214,7 @@
       <div class="meta"><span id="tvStatus">…</span><span id="players">Nobody connected yet</span><button id="copyBtn">Copy invite</button></div>
     </div>
     <div id="tvButtons">
+      <button id="envBtn">Room</button>
       <button id="spinBtn">Spin: on</button>
       <button id="frameBtn">Frame drawing</button>
       <button id="fullBtn">Full screen</button>

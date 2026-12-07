@@ -183,6 +183,23 @@ function phone() {
   startPhone(code, name);
 }
 
+// ---------------- room choice (Christmas room / white room) ----------------
+function setupEnvButtons() {
+  const mark = () => {
+    const env = getSettings().env || 'christmas';
+    document.querySelectorAll('.envSeg button').forEach((b) => b.classList.toggle('on', b.dataset.env === env));
+  };
+  document.querySelectorAll('.envSeg button').forEach(
+    (b) =>
+      (b.onclick = () => {
+        setSettings({ env: b.dataset.env });
+        mark();
+      })
+  );
+  mark();
+}
+setupEnvButtons();
+
 // ---------------- home ----------------
 $('hostBtn').onclick = host;
 $('turnBtn').onclick = () => {
