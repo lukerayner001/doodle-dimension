@@ -30,6 +30,7 @@ export function startTV() {
   controls.update();
 
   const strokes = new StrokeSet(scene);
+  window.__strokes = strokes; // for testing
 
   // ---- artist heads ----
   const heads = new Map();

@@ -26,7 +26,7 @@ Paint in the air on a Meta Quest and everyone watches it appear live on the TV, 
 ## Controls (in VR)
 | | |
 |---|---|
-| Trigger (either hand) | Hold to paint |
+| Trigger (either hand) | Paint – squeeze gently for a thin line, harder for a thick one |
 | Left thumbstick | Walk around (the way you're looking) |
 | Right thumbstick left / right | Turn (30° steps) |
 | Right thumbstick up / down | Brush size |
@@ -40,7 +40,7 @@ A help board floats low on your left and follows you: it has pictures of both co
 Spin on/off, Frame drawing (zoom to fit), Full screen, Clear. Drag to look round, scroll to zoom. The coloured box heads are the artists. Refreshing the TV page keeps the same code.
 
 ## How it works
-- **Three.js** renders the paint as flat ribbons, like Tilt Brush; the Quest uses **WebXR** in the browser, so nothing needs installing.
+- **Three.js** renders the paint as round tubes (visible from every angle), with pen pressure from the analogue trigger and light smoothing to take out hand shake; the Quest uses **WebXR** in the browser, so nothing needs installing.
 - **WebRTC via PeerJS**, the same as TV Heads: the TV owns the room code and keeps the drawing, and each Quest connects to it. The PeerJS public lobby server introduces them, and the ExpressTURN relay carries connections that can't go direct. Add `?relay` to force the relay for testing.
 - Everything is bundled into one self-contained `index.html`.
 

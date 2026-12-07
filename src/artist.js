@@ -93,15 +93,8 @@ for (let i = 0; i < 2; i++) {
     endStroke(c);
     c.userData.src = null;
   });
-  c.addEventListener('selectstart', () => {
-    c.userData.hand = hand;
-    startStroke(c);
-    if (c.userData.stroke) sound.down(hand, sizeIdx);
-  });
-  c.addEventListener('selectend', () => {
-    if (c.userData.stroke) sound.up(hand, sizeIdx);
-    endStroke(c);
-  });
+  // drawing is driven by how far the trigger is squeezed (see penInput below)
+  c.userData.hand = hand;
   rig.add(c);
   controllers.push(c);
 }
@@ -260,7 +253,7 @@ function drawHelp() {
   g.textAlign = 'center';
   g.fillStyle = '#ffb703';
   g.font = 'bold 30px sans-serif';
-  g.fillText('Trigger (index finger): paint    ·    Grip (middle finger): undo', W / 2, 560);
+  g.fillText('Trigger: paint (squeeze harder = thicker)   ·   Grip: undo', W / 2, 560);
   g.fillStyle = '#999';
   g.font = '24px sans-serif';
   if (turn) {
@@ -471,18 +464,48 @@ function readButtons(c, now, dt) {
   }
 }
 
-function paint(c) {
-  const s = c.userData.stroke;
+// ---- pen: trigger squeeze = pressure, smoothing takes out hand shake ----
+const PEN_ON = 0.12; // trigger amount that starts a stroke
+const PEN_OFF = 0.05; // ...and that ends it
+const _raw = new THREE.Vector3();
+
+function penInput(c, dt) {
+  const ud = c.userData;
+  const gp = ud.src?.gamepad;
+  if (!gp) return;
+  const v = gp.buttons[0]?.value ?? (gp.buttons[0]?.pressed ? 1 : 0);
+  if (!ud.stroke && v > PEN_ON) {
+    ud.tip.getWorldPosition(_raw);
+    ud.sm = (ud.sm || new THREE.Vector3()).copy(_raw);
+    ud.pr = 0.15; // start thin: natural taper in
+    startStroke(c);
+    if (ud.stroke) sound.down(ud.hand, sizeIdx);
+  } else if (ud.stroke && v < PEN_OFF) {
+    sound.up(ud.hand, sizeIdx);
+    endStroke(c);
+  }
+  // light squeeze = thin line, full squeeze = full brush size
+  ud.target = 0.15 + 0.85 * THREE.MathUtils.clamp((v - PEN_OFF) / (0.95 - PEN_OFF), 0, 1);
+}
+
+function paint(c, dt) {
+  const ud = c.userData;
+  const s = ud.stroke;
   if (!s) return;
-  c.userData.tip.getWorldPosition(_p);
+  ud.tip.getWorldPosition(_raw);
+  // smoothing: the ink follows the brush tip slightly lazily (catches up faster when you move fast)
+  const gap = _raw.distanceTo(ud.sm);
+  const k = 1 - Math.exp(-dt * (16 + gap * 900));
+  ud.sm.lerp(_raw, k);
+  ud.pr += (ud.target - ud.pr) * (1 - Math.exp(-dt * 12));
+  _p.copy(ud.sm);
   c.getWorldQuaternion(_q);
-  _u.set(0, 1, 0).applyQuaternion(_q);
+  _u.set(0, 1, 0).applyQuaternion(_q).multiplyScalar(ud.pr); // length = pressure
   if (s.r.n > 0 && _p.distanceTo(s.r.last) < MIN_STEP) return;
   if (s.r.full) {
-    // stroke hit its length limit: carry on as a new stroke
     endStroke(c); // stroke hit its length limit: carry straight on (no pen sounds)
     startStroke(c);
-    return paint(c);
+    return paint(c, dt);
   }
   s.r.add(_p.x, _p.y, _p.z, _u.x, _u.y, _u.z);
   s.buf.push(
@@ -554,7 +577,8 @@ renderer.setAnimationLoop(() => {
   updateHelp(dt);
   for (const c of controllers) {
     readButtons(c, now, dt);
-    paint(c);
+    penInput(c, dt);
+    paint(c, dt);
     penSound(c, dt);
     flush(c);
   }

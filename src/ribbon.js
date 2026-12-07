@@ -91,6 +91,143 @@ export class Ribbon {
   }
 }
 
+
+// ---------------- round tube brush ----------------
+// Each point is [px,py,pz, ux,uy,uz]. The "up" vector sets which way the tube starts,
+// and its LENGTH is the pen pressure (0.12..1) – so old saved drawings (length 1) still
+// load as full-thickness tubes.
+const SIDES = 7; // corners round the tube (kept low for the Quest 1)
+let tubeIndex = null;
+function getTubeIndex() {
+  if (tubeIndex) return tubeIndex;
+  const idx = new Uint32Array((MAX_POINTS - 1) * SIDES * 6);
+  let o = 0;
+  for (let i = 0; i < MAX_POINTS - 1; i++)
+    for (let k = 0; k < SIDES; k++) {
+      const a = i * SIDES + k;
+      const b = i * SIDES + ((k + 1) % SIDES);
+      const c = a + SIDES;
+      const d = b + SIDES;
+      idx[o++] = a; idx[o++] = c; idx[o++] = b;
+      idx[o++] = b; idx[o++] = c; idx[o++] = d;
+    }
+  tubeIndex = new THREE.BufferAttribute(idx, 1);
+  return tubeIndex;
+}
+const COS = [], SIN = [];
+for (let k = 0; k < SIDES; k++) {
+  COS.push(Math.cos((k / SIDES) * Math.PI * 2));
+  SIN.push(Math.sin((k / SIDES) * Math.PI * 2));
+}
+const _t = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+
+export class Tube {
+  constructor(color, width) {
+    this.width = width;
+    this.n = 0;
+    this.pos = new Float32Array(MAX_POINTS * SIDES * 3);
+    this.nor = new Float32Array(MAX_POINTS * SIDES * 3);
+    this.last = new THREE.Vector3();
+    this.firstU = new THREE.Vector3();
+    this.firstR = 0;
+    this.N = new THREE.Vector3(); // frame carried along the stroke
+    const g = new THREE.BufferGeometry();
+    this.posAttr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.norAttr = new THREE.BufferAttribute(this.nor, 3).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', this.posAttr);
+    g.setAttribute('normal', this.norAttr);
+    g.setIndex(getTubeIndex());
+    g.setDrawRange(0, 0);
+    this.geo = g;
+    this.mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }));
+    this.mesh.frustumCulled = false;
+  }
+
+  get full() {
+    return this.n >= MAX_POINTS;
+  }
+
+  ring(i, cx, cy, cz, r) {
+    _b.crossVectors(_t, this.N);
+    let o = i * SIDES * 3;
+    for (let k = 0; k < SIDES; k++, o += 3) {
+      _dir.copy(this.N).multiplyScalar(COS[k]).addScaledVector(_b, SIN[k]);
+      this.pos[o] = cx + _dir.x * r;
+      this.pos[o + 1] = cy + _dir.y * r;
+      this.pos[o + 2] = cz + _dir.z * r;
+      this.nor[o] = _dir.x;
+      this.nor[o + 1] = _dir.y;
+      this.nor[o + 2] = _dir.z;
+    }
+  }
+
+  add(px, py, pz, ux, uy, uz) {
+    if (this.full) return false;
+    const len = Math.hypot(ux, uy, uz);
+    const pressure = len > 0 ? Math.min(1, Math.max(0.12, len)) : 1;
+    const r = (this.width / 2) * pressure;
+    if (this.n === 0) {
+      this.last.set(px, py, pz);
+      this.firstU.set(ux, uy, uz);
+      this.firstR = r;
+      this.n = 1;
+      return true;
+    }
+    _t.set(px - this.last.x, py - this.last.y, pz - this.last.z);
+    if (_t.lengthSq() < 1e-12) return true;
+    _t.normalize();
+    // keep the ring's "up" at right angles to the direction of travel (parallel transport)
+    const seed = this.n === 1 ? this.firstU : this.N;
+    this.N.copy(seed).addScaledVector(_t, -seed.dot(_t));
+    if (this.N.lengthSq() < 1e-8) {
+      this.N.set(Math.abs(_t.y) < 0.9 ? 0 : 1, Math.abs(_t.y) < 0.9 ? 1 : 0, 0);
+      this.N.addScaledVector(_t, -this.N.dot(_t));
+    }
+    this.N.normalize();
+    const firstRing = this.n === 1 ? 0 : this.n;
+    if (this.n === 1) this.ring(0, this.last.x, this.last.y, this.last.z, this.firstR);
+    this.ring(this.n, px, py, pz, r);
+    this.last.set(px, py, pz);
+    this.n++;
+    this.geo.setDrawRange(0, (this.n - 1) * SIDES * 6);
+    if (!this.bulk) {
+      // only send the new ring(s) to the graphics chip, not the whole stroke
+      const start = firstRing * SIDES * 3;
+      const count = (this.n - firstRing) * SIDES * 3;
+      // ranges pile up until the next frame is drawn (three.js clears them after uploading)
+      for (const a of [this.posAttr, this.norAttr]) {
+        a.addUpdateRange(start, count);
+        a.needsUpdate = true;
+      }
+    }
+    return true;
+  }
+
+  addMany(d) {
+    this.bulk = true;
+    for (let i = 0; i + 5 < d.length; i += 6) this.add(d[i], d[i + 1], d[i + 2], d[i + 3], d[i + 4], d[i + 5]);
+    this.bulk = false;
+    for (const a of [this.posAttr, this.norAttr]) {
+      a.clearUpdateRanges();
+      a.needsUpdate = true;
+    }
+  }
+
+  expandBox(box) {
+    const v = new THREE.Vector3();
+    const count = this.n > 1 ? this.n * SIDES : 0;
+    for (let i = 0; i < count; i++) box.expandByPoint(v.fromArray(this.pos, i * 3));
+  }
+
+  dispose() {
+    this.mesh.removeFromParent();
+    this.geo.dispose();
+    this.mesh.material.dispose();
+  }
+}
+
 // Keeps all strokes in a scene in sync with server messages.
 export class StrokeSet {
   constructor(scene) {
@@ -99,7 +236,7 @@ export class StrokeSet {
   }
   start(id, color, width) {
     this.remove(id);
-    const r = new Ribbon(color, width);
+    const r = new Tube(color, width);
     this.scene.add(r.mesh);
     this.map.set(id, r);
     return r;
